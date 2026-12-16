@@ -61,7 +61,10 @@ class MainActivity : AppCompatActivity() {
     private var mapLoaded = false
     private var currentLocationMarker: Marker? = null
     private var destinationMarker: Marker? = null
-    private var routePolyline: Polyline? = null
+    private val routePolylines = mutableListOf<Polyline>()
+    private var availableRoutes: List<RouteOption> = emptyList()
+    private var selectedRouteIndex = 0
+    private lateinit var routeOptionsContainer: LinearLayout
     private var selectedDestination: SearchPlace? = null
     private lateinit var routeButton: TextView
     private lateinit var routeInfo: TextView
@@ -337,6 +340,17 @@ class MainActivity : AppCompatActivity() {
         routeInfoParams.setMargins(dp(12), 0, dp(76), dp(12))
         mapFrame.addView(routeInfo, routeInfoParams)
 
+        routeOptionsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(10).toFloat() }
+            elevation = dp(8).toFloat()
+            visibility = View.GONE
+        }
+        val routeOptionsParams = FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
+        routeOptionsParams.setMargins(dp(12), 0, dp(76), dp(62))
+        mapFrame.addView(routeOptionsContainer, routeOptionsParams)
+
         val footer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(14))
@@ -469,8 +483,9 @@ class MainActivity : AppCompatActivity() {
             MarkerOptions().position(point).title(place.name).snippet(place.detail)
         )
         selectedDestination = place
-        routePolyline?.let { map.removePolyline(it) }
-        routePolyline = null
+        clearRouteLines()
+        availableRoutes = emptyList()
+        routeOptionsContainer.visibility = View.GONE
         routeInfo.visibility = View.GONE
         map.animateCamera(CameraUpdateFactory.newLatLngZoom(point, 16.0))
         saveSearchHistory(place)
@@ -487,13 +502,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun requestRoute(destination: SearchPlace) {
         val origin = latestLocation
-        if (origin == null) {
-            routeInfo.text = "Đang chờ GPS để xác định điểm xuất phát…"
-            routeInfo.visibility = View.VISIBLE
-            gpsStatus.text = "ĐANG TÌM VỊ TRÍ GPS…"
-            enableMyLocationIfPermitted()
-            return
-        }
+        if (origin == null) { routeInfo.text = "Đang chờ GPS để xác định điểm xuất phát…"; routeInfo.visibility = View.VISIBLE; enableMyLocationIfPermitted(); return }
         val apiKey = BuildConfig.VIETMAP_SERVICE_API_KEY
         if (apiKey.isBlank() || apiKey.contains("YOUR_VIETMAP")) { routeInfo.text = "Chưa cấu hình VIETMAP_SERVICE_API_KEY."; routeInfo.visibility = View.VISIBLE; return }
         val url = "https://maps.vietmap.vn/api/route/v4".toHttpUrlOrNull()?.newBuilder()
@@ -505,8 +514,9 @@ class MainActivity : AppCompatActivity() {
             ?.addQueryParameter("alternative", "true")
             ?.build()
         if (url == null) { routeInfo.text = "Không tạo được yêu cầu chỉ đường."; routeInfo.visibility = View.VISIBLE; return }
-        routeInfo.text = "Đang tính tuyến đường VIETMAP…"
+        routeInfo.text = "Đang tìm các tuyến đường phù hợp…"
         routeInfo.visibility = View.VISIBLE
+        routeOptionsContainer.visibility = View.GONE
         searchHttpClient.newCall(Request.Builder().url(url).get().build()).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) { runOnUiThread { routeInfo.text = "Không kết nối được VIETMAP Route API."; routeInfo.visibility = View.VISIBLE } }
             override fun onResponse(call: Call, response: Response) {
@@ -517,32 +527,85 @@ class MainActivity : AppCompatActivity() {
                     val code = json.optString("code")
                     if (code != "OK") throw IOException("VIETMAP: " + json.optString("messages", code))
                     val paths = json.optJSONArray("paths") ?: throw IOException("Không có tuyến đường trả về")
-                    if (paths.length() == 0) throw IOException("Không tìm thấy đường phù hợp")
-                    val path = paths.getJSONObject(0)
-                    val coordinates = path.getJSONObject("points").getJSONArray("coordinates")
-                    val points = ArrayList<LatLng>(coordinates.length())
-                    for (i in 0 until coordinates.length()) { val pair = coordinates.getJSONArray(i); points.add(LatLng(pair.getDouble(1), pair.getDouble(0))) }
-                    if (points.size < 2) throw IOException("Tuyến đường không đủ tọa độ")
-                    val distanceMeters = path.optDouble("distance", 0.0)
-                    val durationMs = path.optDouble("time", 0.0)
-                    val instructions = path.optJSONArray("instructions")
-                    val firstInstruction = if (instructions != null && instructions.length() > 0) instructions.getJSONObject(0).optString("text") else ""
-                    runOnUiThread {
-                        val map = vietMap ?: return@runOnUiThread
-                        routePolyline?.let { map.removePolyline(it) }
-                        routePolyline = map.addPolyline(PolylineOptions().addAll(points).color(Color.rgb(25, 115, 230)).width(6f))
-                        val bounds = vn.vietmap.vietmapsdk.geometry.LatLngBounds.Builder()
-                        points.forEach { bounds.include(it) }
-                        map.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds.build(), dp(48)))
-                        val km = distanceMeters / 1000.0
-                        val minutes = (durationMs / 60000.0).toInt().coerceAtLeast(1)
-                        routeInfo.text = String.format(Locale.getDefault(), "%s • %.1f km • khoảng %d phút%s", if (selectedVehicle == "car") "Ô tô" else "Xe máy", km, minutes, if (firstInstruction.isNotBlank()) "\nTiếp theo: $firstInstruction" else "")
-                        routeInfo.visibility = View.VISIBLE
+                    val parsed = mutableListOf<RouteOption>()
+                    for (i in 0 until paths.length()) {
+                        val path = paths.optJSONObject(i) ?: continue
+                        val coordinates = path.optJSONObject("points")?.optJSONArray("coordinates") ?: continue
+                        val points = ArrayList<LatLng>(coordinates.length())
+                        for (j in 0 until coordinates.length()) {
+                            val pair = coordinates.optJSONArray(j) ?: continue
+                            if (pair.length() >= 2) points.add(LatLng(pair.getDouble(1), pair.getDouble(0)))
+                        }
+                        if (points.size < 2) continue
+                        val instructions = path.optJSONArray("instructions")
+                        val first = if (instructions != null && instructions.length() > 0) instructions.optJSONObject(0)?.optString("text").orEmpty() else ""
+                        parsed.add(RouteOption(points, path.optDouble("distance", 0.0), path.optDouble("time", 0.0), first))
                     }
-                } catch (e: Exception) { runOnUiThread { routeInfo.text = "Không thể hiển thị tuyến đường: ${e.message ?: "Dữ liệu không hợp lệ"}"; routeInfo.visibility = View.VISIBLE } }
+                    if (parsed.isEmpty()) throw IOException("VIETMAP không trả về hình học tuyến đường hợp lệ")
+                    val sorted = parsed.sortedBy { it.durationMs }
+                    val fastest = sorted.first().durationMs
+                    val toleranceMs = maxOf(120000.0, fastest * 0.10)
+                    val comparable = sorted.filter { it.durationMs <= fastest + toleranceMs }.take(4)
+                    runOnUiThread { availableRoutes = comparable; selectedRouteIndex = 0; drawAvailableRoutes(); renderRouteChoices(); selectRoute(0) }
+                } catch (e: Exception) { runOnUiThread { routeInfo.text = "Không thể đọc dữ liệu tuyến đường: ${e.message ?: "Dữ liệu không hợp lệ"}"; routeInfo.visibility = View.VISIBLE } }
             }
         })
     }
+
+    private fun clearRouteLines() {
+        val map = vietMap ?: return
+        routePolylines.forEach { map.removePolyline(it) }
+        routePolylines.clear()
+    }
+
+    private fun drawAvailableRoutes() {
+        val map = vietMap ?: return
+        clearRouteLines()
+        availableRoutes.forEachIndexed { index, route ->
+            val active = index == selectedRouteIndex
+            routePolylines.add(map.addPolyline(PolylineOptions().addAll(route.points).color(if (active) Color.rgb(20, 105, 235) else Color.rgb(130, 145, 160)).width(if (active) 7f else 4f)))
+        }
+    }
+
+    private fun renderRouteChoices() {
+        routeOptionsContainer.removeAllViews()
+        if (availableRoutes.isEmpty()) { routeOptionsContainer.visibility = View.GONE; return }
+        routeOptionsContainer.addView(label("CÁC TUYẾN ĐƯỜNG GỢI Ý", 10f, Color.DKGRAY, true).apply { setPadding(dp(6), dp(3), dp(6), dp(6)) })
+        availableRoutes.forEachIndexed { index, route ->
+            val minutes = (route.durationMs / 60000.0).toInt().coerceAtLeast(1)
+            val km = route.distanceMeters / 1000.0
+            val row = TextView(this).apply {
+                text = String.format(Locale.getDefault(), "%s Tuyến %d • %.1f km • %d phút", if (index == 0) "★" else "↗", index + 1, km, minutes)
+                textSize = 12f
+                setTextColor(if (index == selectedRouteIndex) Color.WHITE else Color.rgb(35, 50, 68))
+                setPadding(dp(9), dp(9), dp(9), dp(9))
+                background = GradientDrawable().apply { setColor(if (index == selectedRouteIndex) Color.rgb(25, 105, 220) else Color.rgb(239, 243, 247)); cornerRadius = dp(7).toFloat() }
+                setOnClickListener { selectRoute(index) }
+            }
+            val params = LinearLayout.LayoutParams(-1, -2)
+            params.setMargins(0, 0, 0, dp(4))
+            routeOptionsContainer.addView(row, params)
+        }
+        routeOptionsContainer.visibility = View.VISIBLE
+    }
+
+    private fun selectRoute(index: Int) {
+        if (index !in availableRoutes.indices) return
+        selectedRouteIndex = index
+        drawAvailableRoutes()
+        renderRouteChoices()
+        val route = availableRoutes[index]
+        val minutes = (route.durationMs / 60000.0).toInt().coerceAtLeast(1)
+        val km = route.distanceMeters / 1000.0
+        val type = if (selectedVehicle == "car") "Ô tô" else "Xe máy"
+        routeInfo.text = String.format(Locale.getDefault(), "%s • Tuyến %d • %.1f km • khoảng %d phút%s", type, index + 1, km, minutes, if (route.firstInstruction.isNotBlank()) "\nTiếp theo: ${route.firstInstruction}" else "")
+        routeInfo.visibility = View.VISIBLE
+        val bounds = vn.vietmap.vietmapsdk.geometry.LatLngBounds.Builder()
+        route.points.forEach { bounds.include(it) }
+        vietMap?.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds.build(), dp(48)))
+    }
+
+    data class RouteOption(val points: List<LatLng>, val distanceMeters: Double, val durationMs: Double, val firstInstruction: String)
     private fun renderSearchResults(places: List<SearchPlace>) {
         searchResultsContainer.removeAllViews()
         if (places.isEmpty()) {
