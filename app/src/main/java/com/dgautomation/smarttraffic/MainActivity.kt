@@ -3,6 +3,11 @@ package com.dgautomation.smarttraffic
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.content.Context
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.inputmethod.InputMethodManager
 import android.location.Location
 import android.os.Bundle
 import android.os.Handler
@@ -14,6 +19,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import android.widget.FrameLayout
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
@@ -32,6 +38,14 @@ import vn.vietmap.vietmapsdk.maps.VietMapGL
 import vn.vietmap.vietmapsdk.annotations.Marker
 import vn.vietmap.vietmapsdk.annotations.MarkerOptions
 import java.util.Locale
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
 
 class MainActivity : AppCompatActivity() {
     private lateinit var speedValue: TextView
@@ -43,7 +57,14 @@ class MainActivity : AppCompatActivity() {
     private var hasCenteredMap = false
     private var mapLoaded = false
     private var currentLocationMarker: Marker? = null
+    private var destinationMarker: Marker? = null
     private lateinit var locateButton: TextView
+    private lateinit var searchInput: EditText
+    private lateinit var searchResultsContainer: LinearLayout
+    private var latestLocation: Location? = null
+    private val searchHttpClient = OkHttpClient()
+    private val searchHandler = Handler(Looper.getMainLooper())
+    private var searchRunnable: Runnable? = null
     private val mapLoadHandler = Handler(Looper.getMainLooper())
     private val mapLoadTimeout = Runnable {
         if (!mapLoaded && ::mapMessage.isInitialized) {
@@ -55,6 +76,7 @@ class MainActivity : AppCompatActivity() {
     private val locationCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
             val location = result.lastLocation ?: return
+            latestLocation = location
             updateSpeed(location)
             updateCurrentLocationMarker(location)
             gpsStatus.text = if (location.hasAccuracy() && location.accuracy <= 35f) {
