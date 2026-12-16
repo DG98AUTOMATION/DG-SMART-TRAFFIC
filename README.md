@@ -29,7 +29,7 @@ Create a free account at https://maps.vietmap.vn/console-v2/register and verify 
 The registration email provides two different keys:
 
 - **Tilemap key**: used in this Android app to render the base map. Add it as a GitHub Actions repository secret named `VIETMAP_TILE_API_KEY`.
-- **Services key**: used for address search, geocoding and routing APIs. Keep it on a backend; do not put it in the APK.
+- **Services key**: used for address search, geocoding and routing APIs. This app calls VIETMAP directly from Android as requested, so the Services key is included in the APK. This is a deliberate security trade-off because APK keys can be extracted. Restrict enabled APIs and quotas in VIETMAP Console, monitor usage, and rotate the key if it is exposed.
 
 To add the tile key:
 1. Open repository Settings.
