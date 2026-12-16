@@ -2,6 +2,17 @@
 
 Android navigation and driver-assistance application for cars and motorcycles.
 
+## Current features
+
+- VIETMAP map display, place autocomplete and place details.
+- Current GPS location marker and live GPS speed.
+- Car and motorcycle routing using VIETMAP Route v4.
+- Multiple route corridor attempts using VIETMAP via points, route de-duplication and route selection.
+- Vietnamese text-to-speech turn instructions when VIETMAP route instructions are returned.
+- Automatic route recalculation after repeated GPS off-route detection.
+- User-configured speed threshold with voice overspeed alerts. This is a manually configured threshold, not an automatically detected road speed limit.
+- Immersive full-screen Android map view and local search history.
+
 ## Phase 1 – VIETMAP integration
 
 - Native Android application using Kotlin.
