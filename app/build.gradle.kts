@@ -3,6 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val vietmapProxyBaseUrl = providers.gradleProperty("VIETMAP_PROXY_BASE_URL")
+    .orElse(providers.environmentVariable("VIETMAP_PROXY_BASE_URL"))
+    .getOrElse("YOUR_VIETMAP_PROXY_BASE_URL")
+
 val vietmapTileKey = providers.gradleProperty("VIETMAP_TILE_API_KEY")
     .orElse(providers.environmentVariable("VIETMAP_TILE_API_KEY"))
     .getOrElse("YOUR_VIETMAP_TILE_API_KEY")
