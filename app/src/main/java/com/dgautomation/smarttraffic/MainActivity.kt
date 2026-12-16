@@ -346,7 +346,7 @@ class MainActivity : AppCompatActivity() {
             "Chưa nhận được thông báo nào từ G Navigation.\n\nHãy mở G Navigation, bắt đầu một chuyến dẫn đường thử, sau đó quay lại đây và nhấn G NAV."
         } else {
             val time = java.text.SimpleDateFormat("HH:mm:ss dd/MM", Locale.getDefault()).format(java.util.Date(seen))
-            "Đã bắt được thông báo G Navigation lúc $time.\n\nTiêu đề: \${data.getString("title", "").orEmpty()}\nNội dung: \${data.getString("text", "").orEmpty()}\nChi tiết: \${data.getString("big_text", "").orEmpty()}\nPhụ đề: \${data.getString("sub_text", "").orEmpty()}\nDòng bổ sung: \${data.getString("lines", "").orEmpty()}\n\nNếu các trường không có hướng rẽ/khoảng cách thì G Navigation chưa xuất dữ liệu chỉ dẫn qua thông báo Android."
+            "Đã bắt được thông báo G Navigation lúc $time.\n\nTiêu đề: ${data.getString("title", "").orEmpty()}\nNội dung: ${data.getString("text", "").orEmpty()}\nChi tiết: ${data.getString("big_text", "").orEmpty()}\nPhụ đề: ${data.getString("sub_text", "").orEmpty()}\nDòng bổ sung: ${data.getString("lines", "").orEmpty()}\n\nNếu các trường không có hướng rẽ/khoảng cách thì G Navigation chưa xuất dữ liệu chỉ dẫn qua thông báo Android."
         }
         AlertDialog.Builder(this)
             .setTitle("Kết quả kiểm tra G Navigation")
