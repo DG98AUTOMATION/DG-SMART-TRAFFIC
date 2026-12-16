@@ -529,25 +529,25 @@ class MainActivity : AppCompatActivity() {
         clearRouteLines()
         availableRoutes = emptyList()
         routeOptionsContainer.visibility = View.GONE
-        routeInfo.text = "Đang tìm §{candidates.size} hướng đi bằng VIETMAP…"
+        routeInfo.text = "Đang tìm ${candidates.size} hướng đi bằng VIETMAP…"
         routeInfo.visibility = View.VISIBLE
 
         candidates.forEach { candidate ->
             val builder = "https://maps.vietmap.vn/api/route/v4".toHttpUrlOrNull()?.newBuilder()
                 ?.addQueryParameter("apikey", apiKey)
-                ?.addQueryParameter("point", "§{origin.latitude},§{origin.longitude}")
+                ?.addQueryParameter("point", "${origin.latitude},${origin.longitude}")
             candidate.waypoint?.let {
-                builder?.addQueryParameter("point", "§{it.latitude},§{it.longitude}")
+                builder?.addQueryParameter("point", "${it.latitude},${it.longitude}")
             }
             val url = builder
-                ?.addQueryParameter("point", "§{destination.latitude},§{destination.longitude}")
+                ?.addQueryParameter("point", "${destination.latitude},${destination.longitude}")
                 ?.addQueryParameter("vehicle", selectedVehicle)
                 ?.addQueryParameter("points_encoded", "false")
                 ?.addQueryParameter("alternative", "true")
                 ?.build()
 
             if (url == null) {
-                failures.add("Không tạo được yêu cầu §{candidate.label}")
+                failures.add("Không tạo được yêu cầu ${candidate.label}")
                 completeRouteCandidate(requestId, candidates.size, completed, collected, failures)
                 return@forEach
             }
@@ -555,7 +555,8 @@ class MainActivity : AppCompatActivity() {
             val request = Request.Builder().url(url).get().build()
             searchHttpClient.newCall(request).enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
-                    failures.add("§{candidate.label}: §{e.message ?: "Lỗi kết nối"}")
+                    val detail = e.message ?: "Lỗi kết nối"
+                    failures.add("${candidate.label}: $detail")
                     completeRouteCandidate(requestId, candidates.size, completed, collected, failures)
                 }
 
@@ -563,17 +564,18 @@ class MainActivity : AppCompatActivity() {
                     response.use {
                         val body = it.body?.string().orEmpty()
                         if (!it.isSuccessful) {
-                            failures.add("§{candidate.label}: HTTP §{it.code}")
+                            failures.add("${candidate.label}: HTTP ${it.code}")
                         } else {
                             try {
                                 val json = JSONObject(body)
                                 val code = json.optString("code")
                                 if (code != "OK") {
-                                    failures.add("§{candidate.label}: §{json.optString("messages", code)}")
+                                    val apiMessage = json.optString("messages", code)
+                                    failures.add("${candidate.label}: $apiMessage")
                                 } else {
                                     val paths = json.optJSONArray("paths")
                                     if (paths == null || paths.length() == 0) {
-                                        failures.add("§{candidate.label}: không có tuyến")
+                                        failures.add("${candidate.label}: không có tuyến")
                                     } else {
                                         for (i in 0 until paths.length()) {
                                             val path = paths.optJSONObject(i) ?: continue
@@ -603,7 +605,7 @@ class MainActivity : AppCompatActivity() {
                                     }
                                 }
                             } catch (e: Exception) {
-                                failures.add("§{candidate.label}: dữ liệu không hợp lệ")
+                                failures.add("${candidate.label}: dữ liệu không hợp lệ")
                             }
                         }
                     }
@@ -665,7 +667,7 @@ class MainActivity : AppCompatActivity() {
                 routeInfo.text = if (detail.isBlank()) {
                     "VIETMAP không tìm được tuyến hợp lệ cho các hướng thử nghiệm."
                 } else {
-                    "Không tìm được tuyến thay thế. Chi tiết: §{detail}"
+                    "Không tìm được tuyến thay thế. Chi tiết: ${detail}"
                 }
                 routeInfo.visibility = View.VISIBLE
                 return@runOnUiThread
@@ -677,12 +679,12 @@ class MainActivity : AppCompatActivity() {
             selectRoute(0)
             val failedCount = synchronized(failures) { failures.size }
             routeInfo.text = if (uniqueRoutes.size > 1) {
-                "Tìm được §{uniqueRoutes.size} tuyến khác nhau từ §{total} hướng VIETMAP • Đã loại tuyến trùng"
+                "Tìm được ${uniqueRoutes.size} tuyến khác nhau từ ${total} hướng VIETMAP • Đã loại tuyến trùng"
             } else {
-                "Chỉ tìm được 1 tuyến khác biệt sau khi thử §{total} hướng. VIETMAP không có đường thay thế hợp lệ ở khu vực này."
+                "Chỉ tìm được 1 tuyến khác biệt sau khi thử ${total} hướng. VIETMAP không có đường thay thế hợp lệ ở khu vực này."
             }
             if (failedCount > 0 && uniqueRoutes.size > 1) {
-                routeInfo.text = "§{routeInfo.text} • §{failedCount} yêu cầu không có kết quả"
+                routeInfo.text = "${routeInfo.text} • ${failedCount} yêu cầu không có kết quả"
             }
             routeInfo.visibility = View.VISIBLE
         }
