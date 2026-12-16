@@ -40,6 +40,8 @@ import vn.vietmap.vietmapsdk.annotations.MarkerOptions
 import vn.vietmap.vietmapsdk.annotations.Polyline
 import vn.vietmap.vietmapsdk.annotations.PolylineOptions
 import java.util.Locale
+import java.util.Collections
+import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Call
 import okhttp3.Callback
@@ -69,6 +71,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var routeButton: TextView
     private lateinit var routeInfo: TextView
     private var selectedVehicle = "motorcycle"
+    private var routeSearchGeneration = 0
     private lateinit var locateButton: TextView
     private lateinit var searchInput: EditText
     private lateinit var searchResultsContainer: LinearLayout
@@ -500,68 +503,231 @@ class MainActivity : AppCompatActivity() {
         mapMessage.postDelayed({ if (mapLoaded) mapMessage.visibility = View.GONE }, 3500L)
     }
 
+    private data class RouteCandidate(val waypoint: LatLng?, val label: String)
+
     private fun requestRoute(destination: SearchPlace) {
         val origin = latestLocation
-        if (origin == null) { routeInfo.text = "Đang chờ GPS để xác định điểm xuất phát…"; routeInfo.visibility = View.VISIBLE; enableMyLocationIfPermitted(); return }
+        if (origin == null) {
+            routeInfo.text = "Đang chờ GPS để xác định điểm xuất phát…"
+            routeInfo.visibility = View.VISIBLE
+            enableMyLocationIfPermitted()
+            return
+        }
         val apiKey = BuildConfig.VIETMAP_SERVICE_API_KEY
-        if (apiKey.isBlank() || apiKey.contains("YOUR_VIETMAP")) { routeInfo.text = "Chưa cấu hình VIETMAP_SERVICE_API_KEY."; routeInfo.visibility = View.VISIBLE; return }
-        val url = "https://maps.vietmap.vn/api/route/v4".toHttpUrlOrNull()?.newBuilder()
-            ?.addQueryParameter("apikey", apiKey)
-            ?.addQueryParameter("point", "${origin.latitude},${origin.longitude}")
-            ?.addQueryParameter("point", "${destination.latitude},${destination.longitude}")
-            ?.addQueryParameter("vehicle", selectedVehicle)
-            ?.addQueryParameter("points_encoded", "false")
-            ?.addQueryParameter("alternative", "true")
-            ?.build()
-        if (url == null) { routeInfo.text = "Không tạo được yêu cầu chỉ đường."; routeInfo.visibility = View.VISIBLE; return }
-        routeInfo.text = "Đang tìm các tuyến đường phù hợp…"
-        routeInfo.visibility = View.VISIBLE
+        if (apiKey.isBlank() || apiKey.contains("YOUR_VIETMAP")) {
+            routeInfo.text = "Chưa cấu hình VIETMAP_SERVICE_API_KEY."
+            routeInfo.visibility = View.VISIBLE
+            return
+        }
+
+        val requestId = ++routeSearchGeneration
+        val candidates = buildRouteCandidates(origin, destination)
+        val completed = AtomicInteger(0)
+        val collected = Collections.synchronizedList(mutableListOf<RouteOption>())
+        val failures = Collections.synchronizedList(mutableListOf<String>())
+
+        clearRouteLines()
+        availableRoutes = emptyList()
         routeOptionsContainer.visibility = View.GONE
-        searchHttpClient.newCall(Request.Builder().url(url).get().build()).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) { runOnUiThread { routeInfo.text = "Không kết nối được VIETMAP Route API."; routeInfo.visibility = View.VISIBLE } }
-            override fun onResponse(call: Call, response: Response) {
-                val body = response.body?.string().orEmpty()
-                if (!response.isSuccessful) { runOnUiThread { routeInfo.text = "Route API lỗi HTTP ${response.code}: ${body.take(130)}"; routeInfo.visibility = View.VISIBLE }; return }
-                try {
-                    val json = JSONObject(body)
-                    val code = json.optString("code")
-                    if (code != "OK") throw IOException("VIETMAP: " + json.optString("messages", code))
-                    val paths = json.optJSONArray("paths") ?: throw IOException("Không có tuyến đường trả về")
-                    val parsed = mutableListOf<RouteOption>()
-                    for (i in 0 until paths.length()) {
-                        val path = paths.optJSONObject(i) ?: continue
-                        val coordinates = path.optJSONObject("points")?.optJSONArray("coordinates") ?: continue
-                        val points = ArrayList<LatLng>(coordinates.length())
-                        for (j in 0 until coordinates.length()) {
-                            val pair = coordinates.optJSONArray(j) ?: continue
-                            if (pair.length() >= 2) points.add(LatLng(pair.getDouble(1), pair.getDouble(0)))
-                        }
-                        if (points.size < 2) continue
-                        val instructions = path.optJSONArray("instructions")
-                        val first = if (instructions != null && instructions.length() > 0) instructions.optJSONObject(0)?.optString("text").orEmpty() else ""
-                        parsed.add(RouteOption(points, path.optDouble("distance", 0.0), path.optDouble("time", 0.0), first))
-                    }
-                    if (parsed.isEmpty()) throw IOException("VIETMAP không trả về hình học tuyến đường hợp lệ")
-                    // Do not discard valid alternatives using a narrow time threshold.
-                    // VIETMAP already determines which paths are valid alternatives.
-                    val sorted = parsed.sortedBy { it.durationMs }
-                    val routesToShow = sorted.take(5)
-                    runOnUiThread {
-                        availableRoutes = routesToShow
-                        selectedRouteIndex = 0
-                        drawAvailableRoutes()
-                        renderRouteChoices()
-                        selectRoute(0)
-                        routeInfo.text = if (routesToShow.size > 1) {
-                            "VIETMAP trả về ${routesToShow.size} tuyến • Đang chọn tuyến nhanh nhất"
-                        } else {
-                            "VIETMAP chỉ trả về 1 tuyến cho hành trình này. Thử đổi điểm xuất phát/đích hoặc loại xe."
-                        }
-                        routeInfo.visibility = View.VISIBLE
-                    }
-                } catch (e: Exception) { runOnUiThread { routeInfo.text = "Không thể đọc dữ liệu tuyến đường: ${e.message ?: "Dữ liệu không hợp lệ"}"; routeInfo.visibility = View.VISIBLE } }
+        routeInfo.text = "Đang tìm §{candidates.size} hướng đi bằng VIETMAP…"
+        routeInfo.visibility = View.VISIBLE
+
+        candidates.forEach { candidate ->
+            val builder = "https://maps.vietmap.vn/api/route/v4".toHttpUrlOrNull()?.newBuilder()
+                ?.addQueryParameter("apikey", apiKey)
+                ?.addQueryParameter("point", "§{origin.latitude},§{origin.longitude}")
+            candidate.waypoint?.let {
+                builder?.addQueryParameter("point", "§{it.latitude},§{it.longitude}")
             }
-        })
+            val url = builder
+                ?.addQueryParameter("point", "§{destination.latitude},§{destination.longitude}")
+                ?.addQueryParameter("vehicle", selectedVehicle)
+                ?.addQueryParameter("points_encoded", "false")
+                ?.addQueryParameter("alternative", "true")
+                ?.build()
+
+            if (url == null) {
+                failures.add("Không tạo được yêu cầu §{candidate.label}")
+                completeRouteCandidate(requestId, candidates.size, completed, collected, failures)
+                return@forEach
+            }
+
+            val request = Request.Builder().url(url).get().build()
+            searchHttpClient.newCall(request).enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    failures.add("§{candidate.label}: §{e.message ?: "Lỗi kết nối"}")
+                    completeRouteCandidate(requestId, candidates.size, completed, collected, failures)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    response.use {
+                        val body = it.body?.string().orEmpty()
+                        if (!it.isSuccessful) {
+                            failures.add("§{candidate.label}: HTTP §{it.code}")
+                        } else {
+                            try {
+                                val json = JSONObject(body)
+                                val code = json.optString("code")
+                                if (code != "OK") {
+                                    failures.add("§{candidate.label}: §{json.optString("messages", code)}")
+                                } else {
+                                    val paths = json.optJSONArray("paths")
+                                    if (paths == null || paths.length() == 0) {
+                                        failures.add("§{candidate.label}: không có tuyến")
+                                    } else {
+                                        for (i in 0 until paths.length()) {
+                                            val path = paths.optJSONObject(i) ?: continue
+                                            val coordinates = path.optJSONObject("points")?.optJSONArray("coordinates") ?: continue
+                                            val points = ArrayList<LatLng>(coordinates.length())
+                                            for (j in 0 until coordinates.length()) {
+                                                val pair = coordinates.optJSONArray(j) ?: continue
+                                                if (pair.length() >= 2) {
+                                                    points.add(LatLng(pair.getDouble(1), pair.getDouble(0)))
+                                                }
+                                            }
+                                            if (points.size < 2) continue
+                                            val instructions = path.optJSONArray("instructions")
+                                            val first = if (instructions != null && instructions.length() > 0) {
+                                                instructions.optJSONObject(0)?.optString("text").orEmpty()
+                                            } else ""
+                                            collected.add(
+                                                RouteOption(
+                                                    points,
+                                                    path.optDouble("distance", 0.0),
+                                                    path.optDouble("time", 0.0),
+                                                    first,
+                                                    candidate.label
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            } catch (e: Exception) {
+                                failures.add("§{candidate.label}: dữ liệu không hợp lệ")
+                            }
+                        }
+                    }
+                    completeRouteCandidate(requestId, candidates.size, completed, collected, failures)
+                }
+            })
+        }
+    }
+
+    private fun buildRouteCandidates(origin: Location, destination: SearchPlace): List<RouteCandidate> {
+        val startLat = origin.latitude
+        val startLon = origin.longitude
+        val endLat = destination.latitude
+        val endLon = destination.longitude
+        val midLatRad = Math.toRadians((startLat + endLat) / 2.0)
+        val deltaEast = (endLon - startLon) * 111320.0 * kotlin.math.cos(midLatRad)
+        val deltaNorth = (endLat - startLat) * 110540.0
+        val length = kotlin.math.sqrt(deltaEast * deltaEast + deltaNorth * deltaNorth)
+        if (length < 100.0) return listOf(RouteCandidate(null, "Trực tiếp"))
+
+        val offsetMeters = (length * 0.06).coerceIn(350.0, 2200.0)
+        val perpendicularEast = -deltaNorth / length
+        val perpendicularNorth = deltaEast / length
+        val candidates = mutableListOf(RouteCandidate(null, "Trực tiếp"))
+
+        // Each corridor point is offset from the straight origin-destination axis.
+        // VIETMAP snaps it to its own road network and calculates a valid via route.
+        listOf(0.35, 0.65).forEachIndexed { index, fraction ->
+            listOf(-1.0, 1.0).forEach { side ->
+                val east = deltaEast * fraction + perpendicularEast * offsetMeters * side
+                val north = deltaNorth * fraction + perpendicularNorth * offsetMeters * side
+                val latitude = startLat + north / 110540.0
+                val longitude = startLon + east / (111320.0 * kotlin.math.cos(midLatRad).coerceAtLeast(0.01))
+                val label = if (index == 0) {
+                    if (side < 0) "Hành lang A" else "Hành lang B"
+                } else {
+                    if (side < 0) "Hành lang C" else "Hành lang D"
+                }
+                candidates.add(RouteCandidate(LatLng(latitude, longitude), label))
+            }
+        }
+        return candidates
+    }
+
+    private fun completeRouteCandidate(
+        requestId: Int,
+        total: Int,
+        completed: AtomicInteger,
+        collected: MutableList<RouteOption>,
+        failures: MutableList<String>
+    ) {
+        if (completed.incrementAndGet() != total) return
+        val snapshot = synchronized(collected) { collected.toList() }
+        val uniqueRoutes = removeDuplicateRoutes(snapshot).sortedBy { it.durationMs }.take(8)
+        runOnUiThread {
+            if (requestId != routeSearchGeneration) return@runOnUiThread
+            if (uniqueRoutes.isEmpty()) {
+                val detail = synchronized(failures) { failures.firstOrNull() }.orEmpty()
+                routeInfo.text = if (detail.isBlank()) {
+                    "VIETMAP không tìm được tuyến hợp lệ cho các hướng thử nghiệm."
+                } else {
+                    "Không tìm được tuyến thay thế. Chi tiết: §{detail}"
+                }
+                routeInfo.visibility = View.VISIBLE
+                return@runOnUiThread
+            }
+            availableRoutes = uniqueRoutes
+            selectedRouteIndex = 0
+            drawAvailableRoutes()
+            renderRouteChoices()
+            selectRoute(0)
+            val failedCount = synchronized(failures) { failures.size }
+            routeInfo.text = if (uniqueRoutes.size > 1) {
+                "Tìm được §{uniqueRoutes.size} tuyến khác nhau từ §{total} hướng VIETMAP • Đã loại tuyến trùng"
+            } else {
+                "Chỉ tìm được 1 tuyến khác biệt sau khi thử §{total} hướng. VIETMAP không có đường thay thế hợp lệ ở khu vực này."
+            }
+            if (failedCount > 0 && uniqueRoutes.size > 1) {
+                routeInfo.text = "§{routeInfo.text} • §{failedCount} yêu cầu không có kết quả"
+            }
+            routeInfo.visibility = View.VISIBLE
+        }
+    }
+
+    private fun removeDuplicateRoutes(routes: List<RouteOption>): List<RouteOption> {
+        val result = mutableListOf<RouteOption>()
+        routes.sortedBy { it.durationMs }.forEach { candidate ->
+            if (result.none { areRoutesEquivalent(candidate, it) }) result.add(candidate)
+        }
+        return result
+    }
+
+    private fun areRoutesEquivalent(first: RouteOption, second: RouteOption): Boolean {
+        if (first.points.isEmpty() || second.points.isEmpty()) return false
+        val distanceRatio = first.distanceMeters / second.distanceMeters.coerceAtLeast(1.0)
+        if (distanceRatio !in 0.82..1.22) return false
+        fun sample(points: List<LatLng>): List<LatLng> {
+            if (points.size <= 18) return points
+            return (0 until 18).map { index ->
+                points[(index.toDouble() * (points.size - 1) / 17.0).toInt()]
+            }
+        }
+        fun overlap(source: List<LatLng>, target: List<LatLng>): Double {
+            val sourceSamples = sample(source)
+            val targetSamples = sample(target)
+            val close = sourceSamples.count { point ->
+                targetSamples.any { other -> distanceBetweenMeters(point, other) < 110.0 }
+            }
+            return close.toDouble() / sourceSamples.size.coerceAtLeast(1)
+        }
+        return overlap(first.points, second.points) > 0.78 &&
+            overlap(second.points, first.points) > 0.78
+    }
+
+    private fun distanceBetweenMeters(a: LatLng, b: LatLng): Double {
+        val earthRadius = 6371000.0
+        val dLat = Math.toRadians(b.latitude - a.latitude)
+        val dLon = Math.toRadians(b.longitude - a.longitude)
+        val lat1 = Math.toRadians(a.latitude)
+        val lat2 = Math.toRadians(b.latitude)
+        val h = kotlin.math.sin(dLat / 2) * kotlin.math.sin(dLat / 2) +
+            kotlin.math.cos(lat1) * kotlin.math.cos(lat2) *
+            kotlin.math.sin(dLon / 2) * kotlin.math.sin(dLon / 2)
+        return 2 * earthRadius * kotlin.math.asin(kotlin.math.sqrt(h.coerceIn(0.0, 1.0)))
     }
 
     private fun clearRouteLines() {
@@ -617,7 +783,7 @@ class MainActivity : AppCompatActivity() {
         vietMap?.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds.build(), dp(48)))
     }
 
-    data class RouteOption(val points: List<LatLng>, val distanceMeters: Double, val durationMs: Double, val firstInstruction: String)
+    data class RouteOption(val points: List<LatLng>, val distanceMeters: Double, val durationMs: Double, val firstInstruction: String, val sourceLabel: String = "")
     private fun renderSearchResults(places: List<SearchPlace>) {
         searchResultsContainer.removeAllViews()
         if (places.isEmpty()) {
