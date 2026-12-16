@@ -4,7 +4,7 @@
 - Application ID: `com.dgautomation.smarttraffic`
 - Android minimum: API 24
 - Target SDK: 35
-- Current release candidate: 0.14.0 (versionCode 14)
+- Current release candidate: 0.17.0 (versionCode 17)
 - Build artifact: `DG-Smart-Traffic-vietmap-debug`
 
 ## Automated build gate
@@ -29,6 +29,7 @@
 - [ ] Geometries are decoded as GeoJSON [longitude, latitude].
 - [ ] Geometrically duplicate routes are removed.
 - [ ] Alternatives are limited to routes within the fastest time plus max(2 minutes, 10%).
+- [ ] Car routes display VIETMAP toll cost and toll-station count when returned.
 - [ ] The selected route is highlighted and fits the map viewport.
 - [ ] No route is fabricated if VIETMAP returns no valid alternative.
 
