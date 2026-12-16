@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gnav_notification_listener_label">Kiểm tra thông báo G Navigation</string>
+    <string name="gnav_notification_listener_description">Đọc cục bộ thông báo G Navigation để kiểm tra có dữ liệu chỉ dẫn có thể tích hợp hay không. Không gửi dữ liệu ra ngoài.</string>
+</resources>
