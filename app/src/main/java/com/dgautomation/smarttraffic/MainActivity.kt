@@ -555,7 +555,7 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
         }
         val routeOptionsParams = FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
-        routeOptionsParams.setMargins(dp(12), 0, dp(76), dp(62))
+        routeOptionsParams.setMargins(dp(8), 0, dp(8), dp(8))
         mapFrame.addView(routeOptionsContainer, routeOptionsParams)
 
         val footer = LinearLayout(this).apply {
@@ -1199,44 +1199,88 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderRouteChoices() {
         routeOptionsContainer.removeAllViews()
-        if (availableRoutes.isEmpty()) { routeOptionsContainer.visibility = View.GONE; return }
-        routeOptionsContainer.addView(label("CÁC TUYẾN ĐƯỜNG GỢI Ý", 10f, Color.DKGRAY, true).apply { setPadding(dp(6), dp(3), dp(6), dp(6)) })
+        if (availableRoutes.isEmpty()) {
+            routeOptionsContainer.visibility = View.GONE
+            return
+        }
+        routeOptionsContainer.setPadding(dp(16), dp(14), dp(16), dp(14))
+        routeOptionsContainer.background = GradientDrawable().apply {
+            setColor(Color.rgb(12, 12, 14))
+            cornerRadius = dp(26).toFloat()
+        }
+        routeOptionsContainer.elevation = dp(16).toFloat()
+        val destinationTitle = selectedDestination?.name ?: "Điểm đến"
+        routeOptionsContainer.addView(label(destinationTitle, 17f, Color.WHITE, true).apply {
+            setPadding(dp(2), dp(2), dp(2), dp(3))
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        routeOptionsContainer.addView(label(
+            "Lộ trình từ vị trí hiện tại • " + (if (selectedVehicle == "car") "Ô tô" else "Xe máy"),
+            11f, Color.LTGRAY, false
+        ).apply { setPadding(dp(2), 0, dp(2), dp(10)) })
+        val routeCards = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
         availableRoutes.forEachIndexed { index, route ->
             val minutes = (route.durationMs / 60000.0).toInt().coerceAtLeast(1)
             val km = route.distanceMeters / 1000.0
-            val row = TextView(this).apply {
-                val tollLabel = when {
-                    route.tollCostVnd > 0.0 -> " • Phí ${String.format(Locale.getDefault(), "%,.0f", route.tollCostVnd)}đ"
-                    route.tollStationCount > 0 -> " • ${route.tollStationCount} trạm phí"
-                    else -> ""
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = GradientDrawable().apply {
+                    setColor(if (index == selectedRouteIndex) Color.rgb(20, 72, 145) else Color.rgb(32, 32, 35))
+                    setStroke(dp(if (index == selectedRouteIndex) 2 else 1), if (index == selectedRouteIndex) Color.rgb(67, 145, 255) else Color.rgb(62, 62, 66))
+                    cornerRadius = dp(14).toFloat()
                 }
-                text = String.format(Locale.getDefault(), "%s Tuyến %d • %.1f km • %d phút", if (index == 0) "★" else "↗", index + 1, km, minutes) + tollLabel
-                textSize = 12f
-                setTextColor(if (index == selectedRouteIndex) Color.WHITE else Color.rgb(35, 50, 68))
-                setPadding(dp(9), dp(9), dp(9), dp(9))
-                background = GradientDrawable().apply { setColor(if (index == selectedRouteIndex) Color.rgb(25, 105, 220) else Color.rgb(239, 243, 247)); cornerRadius = dp(7).toFloat() }
+                isClickable = true
+                isFocusable = true
                 setOnClickListener { selectRoute(index) }
             }
-            val params = LinearLayout.LayoutParams(-1, -2)
-            params.setMargins(0, 0, 0, dp(4))
-            routeOptionsContainer.addView(row, params)
+            card.addView(label("$minutes phút", 16f, if (index == selectedRouteIndex) Color.WHITE else Color.LTGRAY, true))
+            card.addView(label(String.format(Locale.getDefault(), "%.1f km", km), 12f, Color.LTGRAY, false).apply {
+                setPadding(0, dp(3), 0, 0)
+            })
+            if (index == 0) card.addView(label("Nhanh nhất", 10f, Color.rgb(65, 205, 135), true).apply {
+                setPadding(0, dp(3), 0, 0)
+            })
+            val params = LinearLayout.LayoutParams(0, -2, 1f)
+            params.setMargins(dp(3), 0, dp(3), dp(8))
+            routeCards.addView(card, params)
+        }
+        routeOptionsContainer.addView(routeCards)
+        val route = availableRoutes.getOrNull(selectedRouteIndex)
+        if (route != null) {
+            val tollText = when {
+                route.tollCostVnd > 0.0 -> " • Phí dự kiến " + String.format(Locale.getDefault(), "%,.0f", route.tollCostVnd) + "đ"
+                route.tollStationCount > 0 -> " • " + route.tollStationCount + " trạm phí"
+                else -> ""
+            }
+            routeOptionsContainer.addView(label(
+                (if (route.firstInstruction.isNotBlank()) route.firstInstruction else "Theo tuyến đường màu xanh") + tollText,
+                11f, Color.LTGRAY, false
+            ).apply {
+                setPadding(dp(2), 0, dp(2), dp(9))
+                maxLines = 2
+            })
         }
         val navigationButton = TextView(this).apply {
-            text = if (isNavigating) "■  KẾT THÚC DẪN ĐƯỜNG" else "▶  BẮT ĐẦU DẪN ĐƯỜNG"
-            textSize = 12f
+            text = if (isNavigating) "■   Kết thúc" else "➤   Bắt đầu"
+            textSize = 16f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            setPadding(dp(10), dp(11), dp(10), dp(11))
+            setPadding(dp(12), dp(15), dp(12), dp(15))
             background = GradientDrawable().apply {
-                setColor(if (isNavigating) Color.rgb(190, 55, 55) else Color.rgb(20, 145, 90))
-                cornerRadius = dp(8).toFloat()
+                setColor(if (isNavigating) Color.rgb(190, 45, 45) else Color.rgb(20, 98, 230))
+                cornerRadius = dp(28).toFloat()
             }
             setOnClickListener { if (isNavigating) stopNavigation() else startNavigation() }
         }
-        val navigationParams = LinearLayout.LayoutParams(-1, -2)
-        navigationParams.setMargins(0, dp(3), 0, 0)
-        routeOptionsContainer.addView(navigationButton, navigationParams)
+        routeOptionsContainer.addView(navigationButton, LinearLayout.LayoutParams(-1, -2))
         routeOptionsContainer.visibility = View.VISIBLE
+        navigationHeader?.visibility = View.GONE
+        navigationFooter?.visibility = View.GONE
     }
 
     private fun startNavigation() {
