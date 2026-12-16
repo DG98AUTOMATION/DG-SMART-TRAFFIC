@@ -214,6 +214,60 @@ class MainActivity : AppCompatActivity() {
         messageParams.setMargins(dp(12), 0, dp(12), dp(12))
         mapFrame.addView(mapMessage, messageParams)
 
+        val searchPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = dp(12).toFloat()
+            }
+            elevation = dp(8).toFloat()
+        }
+        searchInput = EditText(this).apply {
+            hint = "Tìm địa điểm, địa chỉ, khu công nghiệp…"
+            textSize = 14f
+            singleLine = true
+            setTextColor(Color.rgb(30, 42, 56))
+            setHintTextColor(Color.GRAY)
+            setPadding(dp(8), dp(7), dp(8), dp(7))
+            background = null
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+            setOnEditorActionListener { _, _, _ ->
+                val q = text.toString().trim()
+                if (q.length >= 2) searchPlaces(q)
+                true
+            }
+            setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus && text.isNullOrBlank()) showSearchHistory()
+            }
+        }
+        searchPanel.addView(searchInput, LinearLayout.LayoutParams(-1, dp(46)))
+        searchResultsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        searchPanel.addView(searchResultsContainer)
+        val searchParams = FrameLayout.LayoutParams(-1, -2, Gravity.TOP)
+        searchParams.setMargins(dp(12), dp(12), dp(12), 0)
+        mapFrame.addView(searchPanel, searchParams)
+        searchInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                searchRunnable?.let { searchHandler.removeCallbacks(it) }
+                val query = s?.toString()?.trim().orEmpty()
+                if (query.length < 2) {
+                    searchResultsContainer.visibility = View.GONE
+                    if (query.isEmpty() && searchInput.hasFocus()) showSearchHistory()
+                    return
+                }
+                showSearchMessage("Đang tìm địa điểm…")
+                val task = Runnable { searchPlaces(query) }
+                searchRunnable = task
+                searchHandler.postDelayed(task, 550L)
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
+        })
+
         // Floating recenter control.
         locateButton = TextView(this).apply {
             text = "◎"
