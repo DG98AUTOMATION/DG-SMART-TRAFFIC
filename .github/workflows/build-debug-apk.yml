@@ -36,7 +36,7 @@ jobs:
           if [ -n "$VIETMAP_TILE_API_KEY" ]; then
             gradle --no-daemon assembleDebug -PVIETMAP_TILE_API_KEY="$VIETMAP_TILE_API_KEY" -PVIETMAP_SERVICE_API_KEY="$VIETMAP_SERVICE_API_KEY"
           else
-            gradle --no-daemon assembleDebug -PVIETMAP_PROXY_BASE_URL="$VIETMAP_PROXY_BASE_URL"
+            gradle --no-daemon assembleDebug -PVIETMAP_SERVICE_API_KEY="$VIETMAP_SERVICE_API_KEY"
           fi
 
       - name: Upload APK
