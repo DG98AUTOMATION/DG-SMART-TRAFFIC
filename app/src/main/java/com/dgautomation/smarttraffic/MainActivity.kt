@@ -5,9 +5,14 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.location.Location
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -35,6 +40,13 @@ class MainActivity : AppCompatActivity() {
     private var vietMap: VietMapGL? = null
     private var hasCenteredMap = false
     private var mapLoaded = false
+    private val mapLoadHandler = Handler(Looper.getMainLooper())
+    private val mapLoadTimeout = Runnable {
+        if (!mapLoaded && ::mapMessage.isInitialized) {
+            mapMessage.text = "Không tải được bản đồ. Kiểm tra Internet, Tilemap key và quyền sử dụng Tilemap trong VIETMAP Console."
+            mapMessage.visibility = View.VISIBLE
+        }
+    }
 
     private val locationCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
@@ -59,8 +71,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        // VIETMAP SDK must be initialized before the Activity content is created.
         Vietmap.getInstance(this)
+        super.onCreate(savedInstanceState)
+        enableImmersiveMode()
         fusedLocation = LocationServices.getFusedLocationProviderClient(this)
         buildScreen()
 
@@ -73,17 +87,47 @@ class MainActivity : AppCompatActivity() {
             mapMessage.visibility = View.VISIBLE
         } else {
             mapMessage.text = "Đang kết nối bản đồ VIETMAP…"
+            mapMessage.visibility = View.VISIBLE
+            mapLoadHandler.postDelayed(mapLoadTimeout, 20000L)
             vietMapView.getMapAsync { map ->
                 vietMap = map
+                // Default view: Hanoi. GPS recenters the map when a fix arrives.
+                map.moveCamera(
+                    CameraUpdateFactory.newLatLngZoom(
+                        LatLng(21.0278, 105.8342), 12.0
+                    )
+                )
                 val styleUrl = "https://maps.vietmap.vn/maps/styles/tm/style.json?apikey=${BuildConfig.VIETMAP_TILE_API_KEY}"
-                map.setStyle(Style.Builder().fromUri(styleUrl)) {
-                    mapLoaded = true
-                    mapMessage.visibility = View.GONE
-                    enableMyLocationIfPermitted()
+                try {
+                    map.setStyle(Style.Builder().fromUri(styleUrl)) {
+                        mapLoaded = true
+                        mapLoadHandler.removeCallbacks(mapLoadTimeout)
+                        mapMessage.visibility = View.GONE
+                        enableMyLocationIfPermitted()
+                    }
+                } catch (error: Exception) {
+                    mapLoadHandler.removeCallbacks(mapLoadTimeout)
+                    mapMessage.text = "Lỗi khởi tạo bản đồ: ${error.localizedMessage ?: "Không xác định"}"
+                    mapMessage.visibility = View.VISIBLE
+                    android.util.Log.e("DGSmartTraffic", "VIETMAP style initialization failed", error)
                 }
             }
         }
         requestLocationPermissionIfNeeded()
+    }
+
+    private fun enableImmersiveMode() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars())
+            systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) enableImmersiveMode()
     }
 
     private fun buildScreen() {
@@ -257,6 +301,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        enableImmersiveMode()
         if (::vietMapView.isInitialized) vietMapView.onResume()
         if (::fusedLocation.isInitialized) enableMyLocationIfPermitted()
     }
@@ -278,6 +323,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        mapLoadHandler.removeCallbacks(mapLoadTimeout)
         if (::vietMapView.isInitialized) vietMapView.onDestroy()
         super.onDestroy()
     }
