@@ -128,7 +128,8 @@ class MainActivity : AppCompatActivity() {
         override fun onSensorChanged(event: SensorEvent) {
             if (event.sensor.type != Sensor.TYPE_ROTATION_VECTOR || !isNavigating) return
             SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
-            val displayRotation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display?.rotation ?: Surface.ROTATION_0 else @Suppress("DEPRECATION") windowManager.defaultDisplay.rotation
+            @Suppress("DEPRECATION")
+            val displayRotation = windowManager.defaultDisplay.rotation
             val remapped = FloatArray(9)
             val axes = when (displayRotation) {
                 Surface.ROTATION_90 -> Pair(SensorManager.AXIS_Y, SensorManager.AXIS_MINUS_X)
@@ -141,7 +142,6 @@ class MainActivity : AppCompatActivity() {
             val degrees = Math.toDegrees(orientation[0].toDouble()).toFloat()
             sensorHeading = (degrees + 360f) % 360f
             hasSensorHeading = true
-            if (isNavigating && followVehicle) latestLocation?.let { updateNavigationCamera(it) }
         }
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
     }
