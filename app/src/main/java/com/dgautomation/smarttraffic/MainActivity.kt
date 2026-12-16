@@ -38,6 +38,7 @@ import vn.vietmap.vietmapsdk.maps.VietMapGL
 import vn.vietmap.vietmapsdk.annotations.Marker
 import vn.vietmap.vietmapsdk.annotations.MarkerOptions
 import java.util.Locale
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.OkHttpClient
@@ -322,7 +323,7 @@ class MainActivity : AppCompatActivity() {
             showSearchMessage("Chưa cấu hình máy chủ VIETMAP. Cần triển khai Vietmap Proxy và đặt VIETMAP_PROXY_BASE_URL.")
             return
         }
-        val url = okhttp3.HttpUrl.parse("${base}/autocomplete")?.newBuilder()
+        val url = "${base}/autocomplete".toHttpUrlOrNull()?.newBuilder()
             ?.addQueryParameter("text", query)
             ?.addQueryParameter("display_type", "5")
             ?.apply {
@@ -378,7 +379,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun fetchVietmapPlace(place: SearchPlace) {
         val base = BuildConfig.VIETMAP_PROXY_BASE_URL.trimEnd('/')
-        val url = okhttp3.HttpUrl.parse("${base}/place")?.newBuilder()
+        val url = "${base}/place".toHttpUrlOrNull()?.newBuilder()
             ?.addQueryParameter("refid", place.refId)?.build()
         if (url == null) {
             showSearchMessage("Máy chủ VIETMAP Proxy chưa được cấu hình.")
