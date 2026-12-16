@@ -55,8 +55,8 @@ class NavigationTrackingService : Service() {
                     val update = Intent(ACTION_LOCATION).setPackage(packageName)
                         .putExtra(EXTRA_LATITUDE, location.latitude)
                         .putExtra(EXTRA_LONGITUDE, location.longitude)
-                        .putExtra(EXTRA_ACCURACY, if (location.hasAccuracy()) location.accuracy else -1f)
-                        .putExtra(EXTRA_SPEED, if (location.hasSpeed()) location.speed else -1f)
+                        .putExtra(EXTRA_ACCURACY, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && location.hasAccuracy()) location.accuracy else -1f)
+                        .putExtra(EXTRA_SPEED, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && location.hasSpeed()) location.speed else -1f)
                         .putExtra(EXTRA_BEARING, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && location.hasBearing()) location.bearing else -1f)
                     sendBroadcast(update)
                 }
