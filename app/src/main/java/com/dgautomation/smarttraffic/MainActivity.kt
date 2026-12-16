@@ -78,6 +78,7 @@ class MainActivity : AppCompatActivity() {
     private var hasCenteredMap = false
     private var mapLoaded = false
     private var trafficEnabled = false
+    private var trafficLoading = false
     private lateinit var trafficToggle: TextView
     private var currentLocationMarker: Marker? = null
     private var destinationMarker: Marker? = null
@@ -858,6 +859,59 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyTrafficLayer() {
+        if (trafficLoading) return
+        val apiKey = BuildConfig.VIETMAP_TILE_API_KEY
+        if (apiKey.isBlank() || apiKey.contains("YOUR_VIETMAP")) {
+            disableTrafficLayer("Chưa cấu hình VIETMAP Tilemap key.")
+            return
+        }
+        trafficLoading = true
+        android.widget.Toast.makeText(this, "Đang kiểm tra quyền lớp giao thông VIETMAP…", android.widget.Toast.LENGTH_SHORT).show()
+        val url = "https://maps.vietmap.vn/maps/styles/tf/style.json".toHttpUrlOrNull()
+            ?.newBuilder()?.addQueryParameter("apikey", apiKey)?.build()
+        if (url == null) {
+            trafficLoading = false
+            disableTrafficLayer("Không tạo được yêu cầu lớp giao thông.")
+            return
+        }
+        searchHttpClient.newCall(Request.Builder().url(url).get().build()).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                runOnUiThread {
+                    trafficLoading = false
+                    if (trafficEnabled) disableTrafficLayer("Không kết nối được dịch vụ giao thông VIETMAP.")
+                }
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                val code = response.code
+                val body = response.use { it.body?.string().orEmpty() }
+                runOnUiThread {
+                    trafficLoading = false
+                    if (!trafficEnabled) return@runOnUiThread
+                    if (code != 200) {
+                        val message = if (code == 423) {
+                            "VIETMAP chưa bật quyền Traffic cho Tilemap key (HTTP 423)."
+                        } else {
+                            "Lớp giao thông VIETMAP lỗi HTTP $code: ${body.take(90)}"
+                        }
+                        disableTrafficLayer(message)
+                    } else {
+                        installTrafficLayer()
+                    }
+                }
+            }
+        })
+    }
+
+    private fun disableTrafficLayer(message: String) {
+        trafficEnabled = false
+        if (::trafficToggle.isInitialized) trafficToggle.text = "Giao thông"
+        getSharedPreferences("dg_smart_traffic", Context.MODE_PRIVATE).edit()
+            .putBoolean("traffic_layer_enabled", false).apply()
+        android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show()
+    }
+
+    private fun installTrafficLayer() {
         val map = vietMap ?: return
         val style = map.style ?: return
         try {
