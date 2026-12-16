@@ -4,7 +4,7 @@
 - Application ID: `com.dgautomation.smarttraffic`
 - Android minimum: API 24
 - Target SDK: 35
-- Current release candidate: 0.17.0 (versionCode 17)
+- Current release candidate: 0.18.0 (versionCode 18)
 - Build artifact: `DG-Smart-Traffic-vietmap-debug`
 
 ## Automated build gate
@@ -56,6 +56,12 @@
 - [ ] HTTP 423 explains that Traffic access may need to be enabled in VIETMAP Console.
 - [ ] Turning the overlay off removes its layers and vector source.
 - [ ] Overlay is tested at zoom 10 and above.
+
+## Local incident reports
+- [ ] A report can be created at the current GPS location for accident, congestion, flooding, road obstacle or road works.
+- [ ] Reports are shown as map markers and expire after two hours.
+- [ ] The Android share sheet can send the report and map coordinates.
+- [ ] The UI clearly states that reports are local/manual sharing and are not automatically synchronized to other users.
 
 ## Lifecycle and regression
 - [ ] Rotate/recreate activity and return from background.
