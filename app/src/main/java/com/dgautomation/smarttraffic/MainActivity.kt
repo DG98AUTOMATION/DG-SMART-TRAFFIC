@@ -20,6 +20,7 @@ import android.os.Bundle
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -325,6 +326,39 @@ class MainActivity : AppCompatActivity() {
         if (hasFocus) enableImmersiveMode()
     }
 
+    private fun showGNavigationProbeDialog() {
+        val enabledListeners = Settings.Secure.getString(contentResolver, "enabled_notification_listeners").orEmpty()
+        val isEnabled = enabledListeners.contains(packageName) && enabledListeners.contains("GNavigationNotificationProbe")
+        if (!isEnabled) {
+            AlertDialog.Builder(this)
+                .setTitle("Kết nối thử G Navigation")
+                .setMessage("DG Smart Traffic cần quyền Truy cập thông báo để kiểm tra thông báo do G Navigation phát ra. Dữ liệu chỉ đọc và lưu cục bộ trên điện thoại, không gửi lên máy chủ.\n\nBật quyền cho “DG Smart Traffic”, sau đó quay lại ứng dụng và nhấn G NAV để kiểm tra.")
+                .setNegativeButton("Để sau", null)
+                .setPositiveButton("Mở cài đặt") { _, _ ->
+                    startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                }
+                .show()
+            return
+        }
+        val data = getSharedPreferences(GNavigationNotificationProbe.PREFS, MODE_PRIVATE)
+        val seen = data.getLong("last_seen", 0L)
+        val details = if (seen == 0L) {
+            "Chưa nhận được thông báo nào từ G Navigation.\n\nHãy mở G Navigation, bắt đầu một chuyến dẫn đường thử, sau đó quay lại đây và nhấn G NAV."
+        } else {
+            val time = java.text.SimpleDateFormat("HH:mm:ss dd/MM", Locale.getDefault()).format(java.util.Date(seen))
+            "Đã bắt được thông báo G Navigation lúc $time.\n\nTiêu đề: \${data.getString("title", "").orEmpty()}\nNội dung: \${data.getString("text", "").orEmpty()}\nChi tiết: \${data.getString("big_text", "").orEmpty()}\nPhụ đề: \${data.getString("sub_text", "").orEmpty()}\nDòng bổ sung: \${data.getString("lines", "").orEmpty()}\n\nNếu các trường không có hướng rẽ/khoảng cách thì G Navigation chưa xuất dữ liệu chỉ dẫn qua thông báo Android."
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Kết quả kiểm tra G Navigation")
+            .setMessage(details)
+            .setPositiveButton("Đóng", null)
+            .setNeutralButton("Mở G Navigation") { _, _ ->
+                packageManager.getLaunchIntentForPackage(GNavigationNotificationProbe.TARGET_PACKAGE)?.let(::startActivity)
+                    ?: AlertDialog.Builder(this).setMessage("Chưa cài G Navigation trên điện thoại.").setPositiveButton("OK", null).show()
+            }
+            .show()
+    }
+
     private fun buildScreen() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -343,6 +377,21 @@ class MainActivity : AppCompatActivity() {
         brandRow.addView(label("DG SMART TRAFFIC", 18f, Color.WHITE, true), LinearLayout.LayoutParams(0, -2, 1f))
         gpsStatus = label("ĐANG KHỞI ĐỘNG GPS", 10f, Color.rgb(94, 220, 160), true)
         brandRow.addView(gpsStatus)
+        val gnavProbeButton = TextView(this).apply {
+            text = "G NAV"
+            textSize = 11f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(32, 76, 125))
+                cornerRadius = dp(14).toFloat()
+            }
+            setOnClickListener { showGNavigationProbeDialog() }
+        }
+        brandRow.addView(gnavProbeButton, LinearLayout.LayoutParams(-2, -2).apply {
+            leftMargin = dp(8)
+        })
         header.addView(brandRow)
 
         val speedRow = LinearLayout(this).apply {
