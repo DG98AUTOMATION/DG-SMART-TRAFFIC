@@ -542,11 +542,23 @@ class MainActivity : AppCompatActivity() {
                         parsed.add(RouteOption(points, path.optDouble("distance", 0.0), path.optDouble("time", 0.0), first))
                     }
                     if (parsed.isEmpty()) throw IOException("VIETMAP không trả về hình học tuyến đường hợp lệ")
+                    // Do not discard valid alternatives using a narrow time threshold.
+                    // VIETMAP already determines which paths are valid alternatives.
                     val sorted = parsed.sortedBy { it.durationMs }
-                    val fastest = sorted.first().durationMs
-                    val toleranceMs = maxOf(120000.0, fastest * 0.10)
-                    val comparable = sorted.filter { it.durationMs <= fastest + toleranceMs }.take(4)
-                    runOnUiThread { availableRoutes = comparable; selectedRouteIndex = 0; drawAvailableRoutes(); renderRouteChoices(); selectRoute(0) }
+                    val routesToShow = sorted.take(5)
+                    runOnUiThread {
+                        availableRoutes = routesToShow
+                        selectedRouteIndex = 0
+                        drawAvailableRoutes()
+                        renderRouteChoices()
+                        selectRoute(0)
+                        routeInfo.text = if (routesToShow.size > 1) {
+                            "VIETMAP trả về ${routesToShow.size} tuyến • Đang chọn tuyến nhanh nhất"
+                        } else {
+                            "VIETMAP chỉ trả về 1 tuyến cho hành trình này. Thử đổi điểm xuất phát/đích hoặc loại xe."
+                        }
+                        routeInfo.visibility = View.VISIBLE
+                    }
                 } catch (e: Exception) { runOnUiThread { routeInfo.text = "Không thể đọc dữ liệu tuyến đường: ${e.message ?: "Dữ liệu không hợp lệ"}"; routeInfo.visibility = View.VISIBLE } }
             }
         })
