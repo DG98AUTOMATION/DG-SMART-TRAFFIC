@@ -303,6 +303,170 @@ class MainActivity : AppCompatActivity() {
         setContentView(root)
     }
 
+    private fun showSearchMessage(message: String) {
+        searchResultsContainer.removeAllViews()
+        searchResultsContainer.addView(label(message, 12f, Color.DKGRAY, false).apply {
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+        })
+        searchResultsContainer.visibility = View.VISIBLE
+    }
+
+    private fun searchPlaces(query: String) {
+        val builder = okhttp3.HttpUrl.Builder()
+            .scheme("https").host("photon.komoot.io").addPathSegment("api")
+            .addQueryParameter("q", query)
+            .addQueryParameter("limit", "7")
+            .addQueryParameter("lang", "en")
+        latestLocation?.let {
+            builder.addQueryParameter("lat", it.latitude.toString())
+            builder.addQueryParameter("lon", it.longitude.toString())
+        }
+        val request = Request.Builder().url(builder.build())
+            .header("User-Agent", "DGSmartTraffic/0.3.0 (Android)").get().build()
+        searchHttpClient.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                runOnUiThread {
+                    if (searchInput.text.toString().trim() == query)
+                        showSearchMessage("Không kết nối được dịch vụ tìm kiếm. Kiểm tra Internet.")
+                }
+            }
+            override fun onResponse(call: Call, response: Response) {
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    runOnUiThread {
+                        if (searchInput.text.toString().trim() == query)
+                            showSearchMessage("Dịch vụ tìm kiếm tạm thời không khả dụng (" + response.code + ").")
+                    }
+                    return
+                }
+                val places = try {
+                    val features = JSONObject(body).optJSONArray("features") ?: JSONArray()
+                    (0 until features.length()).mapNotNull { index ->
+                        val feature = features.optJSONObject(index) ?: return@mapNotNull null
+                        val coordinates = feature.optJSONObject("geometry")?.optJSONArray("coordinates")
+                            ?: return@mapNotNull null
+                        if (coordinates.length() < 2) return@mapNotNull null
+                        val properties = feature.optJSONObject("properties") ?: JSONObject()
+                        val name = properties.optString("name").takeUnless { it.isBlank() || it == "null" }
+                            ?: properties.optString("street").takeUnless { it.isBlank() || it == "null" }
+                            ?: "Địa điểm"
+                        val detail = listOf("housenumber", "street", "district", "city", "state", "country")
+                            .mapNotNull { key -> properties.optString(key).takeUnless { it.isBlank() || it == "null" } }
+                            .distinct().joinToString(", ")
+                        SearchPlace(name, detail, coordinates.optDouble(1), coordinates.optDouble(0))
+                    }
+                } catch (_: Exception) { emptyList() }
+                runOnUiThread {
+                    if (searchInput.text.toString().trim() == query) renderSearchResults(places)
+                }
+            }
+        })
+    }
+
+    private fun renderSearchResults(places: List<SearchPlace>) {
+        searchResultsContainer.removeAllViews()
+        if (places.isEmpty()) {
+            showSearchMessage("Không tìm thấy địa điểm phù hợp.")
+            return
+        }
+        places.forEach { place ->
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10), dp(9), dp(10), dp(9))
+                isClickable = true
+                isFocusable = true
+                setBackgroundResource(android.R.drawable.list_selector_background)
+                addView(label(place.name, 14f, Color.rgb(28, 40, 54), true))
+                if (place.detail.isNotBlank()) addView(label(place.detail, 11f, Color.DKGRAY, false))
+                setOnClickListener { selectSearchPlace(place) }
+            }
+            searchResultsContainer.addView(item)
+            searchResultsContainer.addView(View(this).apply {
+                setBackgroundColor(Color.rgb(230, 234, 238))
+            }, LinearLayout.LayoutParams(-1, dp(1)))
+        }
+        searchResultsContainer.addView(label("Địa điểm: OpenStreetMap · Photon", 9f, Color.GRAY, false).apply {
+            setPadding(dp(10), dp(7), dp(10), dp(5))
+        })
+        searchResultsContainer.visibility = View.VISIBLE
+    }
+
+    private fun selectSearchPlace(place: SearchPlace) {
+        val map = vietMap ?: return
+        destinationMarker?.let { map.removeMarker(it) }
+        val point = LatLng(place.latitude, place.longitude)
+        destinationMarker = map.addMarker(
+            MarkerOptions().position(point).title(place.name).snippet(place.detail)
+        )
+        map.animateCamera(CameraUpdateFactory.newLatLngZoom(point, 16.0))
+        saveSearchHistory(place)
+        searchInput.setText(place.name)
+        searchInput.clearFocus()
+        searchResultsContainer.visibility = View.GONE
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+            .hideSoftInputFromWindow(searchInput.windowToken, 0)
+        mapMessage.text = "Đã chọn: " + place.name
+        mapMessage.visibility = View.VISIBLE
+        mapMessage.postDelayed({ if (mapLoaded) mapMessage.visibility = View.GONE }, 3500L)
+    }
+
+    private fun saveSearchHistory(place: SearchPlace) {
+        val prefs = getSharedPreferences("dg_smart_traffic", Context.MODE_PRIVATE)
+        val old = try {
+            val array = JSONArray(prefs.getString("search_history", "[]"))
+            (0 until array.length()).mapNotNull { i ->
+                val obj = array.optJSONObject(i) ?: return@mapNotNull null
+                SearchPlace(obj.optString("name"), obj.optString("detail"),
+                    obj.optDouble("latitude"), obj.optDouble("longitude"))
+            }
+        } catch (_: Exception) { emptyList() }
+        val updated = (listOf(place) + old.filterNot { it.name == place.name }).take(8)
+        val array = JSONArray()
+        updated.forEach {
+            array.put(JSONObject().put("name", it.name).put("detail", it.detail)
+                .put("latitude", it.latitude).put("longitude", it.longitude))
+        }
+        prefs.edit().putString("search_history", array.toString()).apply()
+    }
+
+    private fun showSearchHistory() {
+        val prefs = getSharedPreferences("dg_smart_traffic", Context.MODE_PRIVATE)
+        val history = try {
+            val array = JSONArray(prefs.getString("search_history", "[]"))
+            (0 until array.length()).mapNotNull { i ->
+                val obj = array.optJSONObject(i) ?: return@mapNotNull null
+                SearchPlace(obj.optString("name"), obj.optString("detail"),
+                    obj.optDouble("latitude"), obj.optDouble("longitude"))
+            }
+        } catch (_: Exception) { emptyList() }
+        if (history.isEmpty()) {
+            searchResultsContainer.visibility = View.GONE
+            return
+        }
+        searchResultsContainer.removeAllViews()
+        searchResultsContainer.addView(label("ĐỊA ĐIỂM ĐÃ TÌM", 10f, Color.GRAY, true).apply {
+            setPadding(dp(10), dp(8), dp(10), dp(5))
+        })
+        history.forEach { place ->
+            val row = TextView(this).apply {
+                text = "◷  " + place.name + "\n" + place.detail
+                textSize = 12f
+                setTextColor(Color.DKGRAY)
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                setOnClickListener { selectSearchPlace(place) }
+            }
+            searchResultsContainer.addView(row)
+        }
+        searchResultsContainer.visibility = View.VISIBLE
+    }
+
+    data class SearchPlace(
+        val name: String,
+        val detail: String,
+        val latitude: Double,
+        val longitude: Double
+    )
+
     private fun infoPill(title: String, value: String): LinearLayout =
         LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
