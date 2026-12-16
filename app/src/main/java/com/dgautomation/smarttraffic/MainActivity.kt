@@ -300,7 +300,7 @@ class MainActivity : AppCompatActivity() {
         alerts.addView(infoPill("CAMERA", "Chưa có dữ liệu"), LinearLayout.LayoutParams(0, -2, 1f))
         footer.addView(alerts)
         footer.addView(label(
-            "Giai đoạn 1 • VIETMAP + GPS. Cảnh báo giao thông sẽ được triển khai ở các giai đoạn tiếp theo.",
+            "Giai đoạn 2 • Tìm kiếm địa điểm, chọn điểm đến và lưu lịch sử tìm kiếm.",
             10f, Color.LTGRAY, false
         ).apply { setPadding(0, dp(10), 0, 0) })
         root.addView(footer)
