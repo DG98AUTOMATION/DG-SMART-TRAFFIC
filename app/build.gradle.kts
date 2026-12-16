@@ -19,8 +19,8 @@ android {
         applicationId = "com.dgautomation.smarttraffic"
         minSdk = 24
         targetSdk = 35
-        versionCode = 16
-        versionName = "0.16.0"
+        versionCode = 17
+        versionName = "0.17.0"
         buildConfigField("String", "VIETMAP_TILE_API_KEY", "\"$vietmapTileKey\"")
         buildConfigField("String", "VIETMAP_SERVICE_API_KEY", "\"$vietmapServiceKey\"")
     }
