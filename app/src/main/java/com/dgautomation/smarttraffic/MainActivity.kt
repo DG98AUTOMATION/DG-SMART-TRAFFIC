@@ -53,6 +53,7 @@ import java.util.Locale
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.TimeZone
+import java.util.UUID
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -80,6 +81,9 @@ class MainActivity : AppCompatActivity() {
     private var trafficEnabled = false
     private var trafficLoading = false
     private lateinit var trafficToggle: TextView
+    private lateinit var reportButton: TextView
+    private val localTrafficReports = mutableListOf<LocalTrafficReport>()
+    private val localReportMarkers = mutableListOf<Marker>()
     private var currentLocationMarker: Marker? = null
     private var destinationMarker: Marker? = null
     private val routePolylines = mutableListOf<Polyline>()
@@ -218,6 +222,7 @@ class MainActivity : AppCompatActivity() {
                 try {
                     map.setStyle(Style.Builder().fromUri(styleUrl)) {
                         mapLoaded = true
+                        restoreLocalTrafficReports()
                         mapLoadHandler.removeCallbacks(mapLoadTimeout)
                         mapMessage.visibility = View.GONE
                         if (trafficEnabled) applyTrafficLayer()
@@ -386,6 +391,21 @@ class MainActivity : AppCompatActivity() {
         trafficParams.setMargins(0, dp(122), dp(14), 0)
         mapFrame.addView(trafficToggle, trafficParams)
 
+        reportButton = TextView(this).apply {
+            text = "⚠ Báo cáo"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(125, 65, 10))
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(18).toFloat() }
+            elevation = dp(6).toFloat()
+            setOnClickListener { showLocalReportDialog() }
+            contentDescription = "Báo cáo sự cố giao thông tại vị trí hiện tại"
+        }
+        val reportParams = FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.TOP)
+        reportParams.setMargins(0, dp(172), dp(14), 0)
+        mapFrame.addView(reportButton, reportParams)
+
         searchInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
@@ -475,6 +495,97 @@ class MainActivity : AppCompatActivity() {
         ).apply { setPadding(0, dp(10), 0, 0) })
         root.addView(footer)
         setContentView(root)
+    }
+
+    private fun showLocalReportDialog() {
+        if (latestLocation == null) {
+            android.widget.Toast.makeText(this, "Cần GPS để xác định vị trí báo cáo.", android.widget.Toast.LENGTH_SHORT).show()
+            enableMyLocationIfPermitted()
+            return
+        }
+        val types = arrayOf("Tai nạn giao thông", "Ùn tắc", "Đường ngập", "Vật cản trên đường", "Đường đang thi công")
+        AlertDialog.Builder(this)
+            .setTitle("Báo cáo sự cố giao thông")
+            .setMessage("Báo cáo được lưu trên thiết bị trong 2 giờ. Bạn có thể chia sẻ qua ứng dụng nhắn tin; hiện chưa đồng bộ tự động tới người dùng khác.")
+            .setItems(types) { _, which -> createLocalTrafficReport(types[which]) }
+            .setNegativeButton("Hủy", null)
+            .show()
+    }
+
+    private fun createLocalTrafficReport(type: String) {
+        restoreLocalTrafficReports()
+        val location = latestLocation ?: return
+        val report = LocalTrafficReport(UUID.randomUUID().toString(), type, location.latitude, location.longitude, System.currentTimeMillis())
+        localTrafficReports.add(report)
+        saveLocalTrafficReports()
+        addLocalReportMarker(report)
+        val coordinates = String.format(Locale.US, "%.6f, %.6f", report.latitude, report.longitude)
+        AlertDialog.Builder(this)
+            .setTitle("Đã ghi nhận báo cáo")
+            .setMessage("$type\nVị trí: $coordinates\nBáo cáo chỉ lưu trên điện thoại cho đến khi bạn chia sẻ.")
+            .setPositiveButton("Chia sẻ") { _, _ -> shareLocalTrafficReport(report) }
+            .setNegativeButton("Đóng", null)
+            .show()
+    }
+
+    private fun shareLocalTrafficReport(report: LocalTrafficReport) {
+        val mapLink = "https://maps.google.com/?q=${report.latitude},${report.longitude}"
+        val timeText = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(report.createdAt))
+        val message = "BÁO CÁO GIAO THÔNG: ${report.type}\nVị trí: ${report.latitude}, ${report.longitude}\nBản đồ: $mapLink\nThời gian: $timeText\nThông tin do người dùng chia sẻ, vui lòng xác minh thực tế."
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Báo cáo giao thông - DG Smart Traffic")
+            putExtra(Intent.EXTRA_TEXT, message)
+        }
+        startActivity(Intent.createChooser(intent, "Chia sẻ báo cáo qua"))
+    }
+
+    private fun saveLocalTrafficReports() {
+        val array = JSONArray()
+        localTrafficReports.forEach { report ->
+            array.put(JSONObject().apply {
+                put("id", report.id)
+                put("type", report.type)
+                put("latitude", report.latitude)
+                put("longitude", report.longitude)
+                put("createdAt", report.createdAt)
+            })
+        }
+        getSharedPreferences("dg_smart_traffic", Context.MODE_PRIVATE).edit()
+            .putString("local_traffic_reports", array.toString()).apply()
+    }
+
+    private fun restoreLocalTrafficReports() {
+        val stored = getSharedPreferences("dg_smart_traffic", Context.MODE_PRIVATE)
+            .getString("local_traffic_reports", "[]") ?: "[]"
+        val array = try { JSONArray(stored) } catch (_: Exception) { JSONArray() }
+        val cutoff = System.currentTimeMillis() - 2 * 60 * 60 * 1000L
+        localTrafficReports.clear()
+        localReportMarkers.forEach { vietMap?.removeMarker(it) }
+        localReportMarkers.clear()
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            val createdAt = item.optLong("createdAt", 0L)
+            if (createdAt < cutoff) continue
+            val report = LocalTrafficReport(
+                item.optString("id", UUID.randomUUID().toString()),
+                item.optString("type", "Sự cố giao thông"),
+                item.optDouble("latitude"), item.optDouble("longitude"), createdAt
+            )
+            localTrafficReports.add(report)
+            addLocalReportMarker(report)
+        }
+        saveLocalTrafficReports()
+    }
+
+    private fun addLocalReportMarker(report: LocalTrafficReport) {
+        val map = vietMap ?: return
+        val marker = map.addMarker(
+            MarkerOptions().position(LatLng(report.latitude, report.longitude))
+                .title("Báo cáo: ${report.type}")
+                .snippet("Báo cáo cục bộ • Hết hạn sau 2 giờ")
+        )
+        localReportMarkers.add(marker)
     }
 
     private fun showSearchMessage(message: String) {
@@ -1166,6 +1277,14 @@ class MainActivity : AppCompatActivity() {
         route.points.forEach { bounds.include(it) }
         vietMap?.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds.build(), dp(48)))
     }
+
+    private data class LocalTrafficReport(
+        val id: String,
+        val type: String,
+        val latitude: Double,
+        val longitude: Double,
+        val createdAt: Long
+    )
 
     data class RouteManeuver(val pointIndex: Int, val text: String, val distanceMeters: Double)
     data class RouteOption(
