@@ -1,0 +1,4 @@
+name = "dg-smart-traffic-vietmap-proxy"
+main = "src/index.js"
+compatibility_date = "2026-12-16"
+workers_dev = true
