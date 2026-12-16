@@ -154,7 +154,8 @@ class MainActivity : AppCompatActivity() {
             updateSpeed(location)
             updateCurrentLocationMarker(location)
             updateNavigationProgress(location)
-            gpsStatus.text = if (location.hasAccuracy() && location.accuracy <= 35f) {
+            val gpsAccuracyGood = location.accuracy > 0f && location.accuracy <= 35f
+            gpsStatus.text = if (gpsAccuracyGood) {
                 "GPS ĐANG HOẠT ĐỘNG"
             } else {
                 "GPS ĐANG TÌM TÍN HIỆU"
@@ -1550,7 +1551,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateSpeed(location: Location) {
-        if (!location.hasSpeed() || (location.hasAccuracy() && location.accuracy > 60f)) {
+        val hasSpeed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) location.hasSpeed() else location.speed >= 0f
+        val hasAccuracy = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) location.hasAccuracy() else location.accuracy > 0f
+        if (!hasSpeed || (hasAccuracy && location.accuracy > 60f)) {
             speedValue.text = "-- km/h"
             speedValue.setTextColor(Color.WHITE)
             return
