@@ -13,6 +13,7 @@ Android navigation and driver-assistance application for cars and motorcycles.
 - Foreground GPS tracking service keeps navigation updates active while the app is in the background, with a persistent stop action.
 - Optional live VIETMAP traffic/congestion overlay, with a permission check and a clear HTTP 423 message.
 - User-configured speed threshold with voice overspeed alerts. This is a manually configured threshold, not an automatically detected road speed limit.
+- Local incident reports for accidents, congestion, flooding, obstacles and road works, with map markers, two-hour expiry and Android share-sheet export.
 - Immersive full-screen Android map view and local search history.
 
 ## Phase 1 – VIETMAP integration
@@ -50,4 +51,4 @@ The workflow runs on every push to `main` and can also be started manually from 
 
 ## Current limitations
 
-Automatic speed-limit and camera recognition is not yet enabled. The speed warning currently uses a user-entered threshold. VIETMAP live traffic requires the Traffic service to be enabled for the Tilemap key in VIETMAP Console. Cross-device community reporting remains future work. GPS speed can be unavailable or inaccurate when GPS reception is poor.
+Automatic speed-limit and camera recognition is not yet enabled. The speed warning currently uses a user-entered threshold. VIETMAP live traffic requires the Traffic service to be enabled for the Tilemap key in VIETMAP Console. Automatic cross-device community synchronization remains future work; current incident reports are stored locally and can be shared manually. GPS speed can be unavailable or inaccurate when GPS reception is poor.
