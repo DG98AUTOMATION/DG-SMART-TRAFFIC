@@ -11,6 +11,7 @@ Android navigation and driver-assistance application for cars and motorcycles.
 - Vietnamese text-to-speech turn instructions when VIETMAP route instructions are returned.
 - Automatic route recalculation after repeated GPS off-route detection.
 - Foreground GPS tracking service keeps navigation updates active while the app is in the background, with a persistent stop action.
+- Optional live VIETMAP traffic/congestion overlay, with a permission check and a clear HTTP 423 message.
 - User-configured speed threshold with voice overspeed alerts. This is a manually configured threshold, not an automatically detected road speed limit.
 - Immersive full-screen Android map view and local search history.
 
@@ -38,6 +39,8 @@ To add the tile key:
 3. Select New repository secret.
 4. Name: `VIETMAP_TILE_API_KEY`.
 5. Value: paste the VIETMAP Tilemap key from the registration email.
+
+Repeat the same process for a second secret named `VIETMAP_SERVICE_API_KEY`, using the Services key. The build workflow injects both keys. The Services key is included in the APK because this project intentionally uses direct Android-to-VIETMAP calls; restrict its API permissions and monitor its quota.
 
 The key is injected into the debug APK at build time. Tilemap keys are client-side keys and should be restricted/monitored in the VIETMAP console where supported. Never commit a Services key to source control.
 
