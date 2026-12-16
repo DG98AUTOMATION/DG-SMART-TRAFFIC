@@ -226,7 +226,7 @@ class MainActivity : AppCompatActivity() {
         searchInput = EditText(this).apply {
             hint = "Tìm địa điểm, địa chỉ, khu công nghiệp…"
             textSize = 14f
-            singleLine = true
+            isSingleLine = true
             setTextColor(Color.rgb(30, 42, 56))
             setHintTextColor(Color.GRAY)
             setPadding(dp(8), dp(7), dp(8), dp(7))
