@@ -255,6 +255,10 @@ class MainActivity : AppCompatActivity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 searchRunnable?.let { searchHandler.removeCallbacks(it) }
                 val query = s?.toString()?.trim().orEmpty()
+                if (!searchInput.hasFocus()) {
+                    searchResultsContainer.visibility = View.GONE
+                    return
+                }
                 if (query.length < 2) {
                     searchResultsContainer.visibility = View.GONE
                     if (query.isEmpty() && searchInput.hasFocus()) showSearchHistory()
@@ -402,8 +406,8 @@ class MainActivity : AppCompatActivity() {
         map.animateCamera(CameraUpdateFactory.newLatLngZoom(point, 16.0))
         saveSearchHistory(place)
         searchRunnable?.let { searchHandler.removeCallbacks(it) }
-        searchInput.setText(place.name)
         searchInput.clearFocus()
+        searchInput.setText(place.name)
         searchResultsContainer.visibility = View.GONE
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
             .hideSoftInputFromWindow(searchInput.windowToken, 0)
