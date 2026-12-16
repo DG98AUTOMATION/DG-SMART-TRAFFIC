@@ -15,6 +15,7 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
+import android.speech.tts.TextToSpeech
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -72,6 +73,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var routeInfo: TextView
     private var selectedVehicle = "motorcycle"
     private var routeSearchGeneration = 0
+    private var routeRequestInProgress = false
+    private var isNavigating = false
+    private var offRouteReadings = 0
+    private var lastAnnouncedManeuver = -1
+    private var textToSpeech: TextToSpeech? = null
+    private var ttsReady = false
     private lateinit var locateButton: TextView
     private lateinit var searchInput: EditText
     private lateinit var searchResultsContainer: LinearLayout
@@ -93,6 +100,7 @@ class MainActivity : AppCompatActivity() {
             latestLocation = location
             updateSpeed(location)
             updateCurrentLocationMarker(location)
+            updateNavigationProgress(location)
             gpsStatus.text = if (location.hasAccuracy() && location.accuracy <= 35f) {
                 "GPS ĐANG HOẠT ĐỘNG"
             } else {
@@ -118,6 +126,15 @@ class MainActivity : AppCompatActivity() {
         enableImmersiveMode()
         fusedLocation = LocationServices.getFusedLocationProviderClient(this)
         buildScreen()
+        textToSpeech = TextToSpeech(this) { status ->
+            ttsReady = status == TextToSpeech.SUCCESS
+            if (ttsReady) {
+                val languageResult = textToSpeech?.setLanguage(Locale("vi", "VN"))
+                if (languageResult == TextToSpeech.LANG_MISSING_DATA || languageResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    ttsReady = false
+                }
+            }
+        }
 
         vietMapView = findViewById(R.id.vmMapView)
         vietMapView.onCreate(savedInstanceState)
@@ -520,6 +537,8 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        if (routeRequestInProgress) return
+        routeRequestInProgress = true
         val requestId = ++routeSearchGeneration
         val candidates = buildRouteCandidates(origin, destination)
         val completed = AtomicInteger(0)
@@ -589,16 +608,27 @@ class MainActivity : AppCompatActivity() {
                                             }
                                             if (points.size < 2) continue
                                             val instructions = path.optJSONArray("instructions")
-                                            val first = if (instructions != null && instructions.length() > 0) {
-                                                instructions.optJSONObject(0)?.optString("text").orEmpty()
-                                            } else ""
+                                            val maneuvers = mutableListOf<RouteManeuver>()
+                                            if (instructions != null) {
+                                                for (instructionIndex in 0 until instructions.length()) {
+                                                    val instruction = instructions.optJSONObject(instructionIndex) ?: continue
+                                                    val interval = instruction.optJSONArray("interval")
+                                                    val pointIndex = interval?.optInt(1, -1) ?: -1
+                                                    val text = instruction.optString("text").trim()
+                                                    if (pointIndex >= 0 && text.isNotBlank()) {
+                                                        maneuvers.add(RouteManeuver(pointIndex, text, instruction.optDouble("distance", 0.0)))
+                                                    }
+                                                }
+                                            }
+                                            val first = maneuvers.firstOrNull()?.text.orEmpty()
                                             collected.add(
                                                 RouteOption(
                                                     points,
                                                     path.optDouble("distance", 0.0),
                                                     path.optDouble("time", 0.0),
                                                     first,
-                                                    candidate.label
+                                                    candidate.label,
+                                                    maneuvers
                                                 )
                                             )
                                         }
@@ -662,6 +692,8 @@ class MainActivity : AppCompatActivity() {
         val uniqueRoutes = removeDuplicateRoutes(snapshot).sortedBy { it.durationMs }.take(8)
         runOnUiThread {
             if (requestId != routeSearchGeneration) return@runOnUiThread
+            routeRequestInProgress = false
+            offRouteReadings = 0
             if (uniqueRoutes.isEmpty()) {
                 val detail = synchronized(failures) { failures.firstOrNull() }.orEmpty()
                 routeInfo.text = if (detail.isBlank()) {
@@ -766,7 +798,96 @@ class MainActivity : AppCompatActivity() {
             params.setMargins(0, 0, 0, dp(4))
             routeOptionsContainer.addView(row, params)
         }
+        val navigationButton = TextView(this).apply {
+            text = if (isNavigating) "■  KẾT THÚC DẪN ĐƯỜNG" else "▶  BẮT ĐẦU DẪN ĐƯỜNG"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setPadding(dp(10), dp(11), dp(10), dp(11))
+            background = GradientDrawable().apply {
+                setColor(if (isNavigating) Color.rgb(190, 55, 55) else Color.rgb(20, 145, 90))
+                cornerRadius = dp(8).toFloat()
+            }
+            setOnClickListener { if (isNavigating) stopNavigation() else startNavigation() }
+        }
+        val navigationParams = LinearLayout.LayoutParams(-1, -2)
+        navigationParams.setMargins(0, dp(3), 0, 0)
+        routeOptionsContainer.addView(navigationButton, navigationParams)
         routeOptionsContainer.visibility = View.VISIBLE
+    }
+
+    private fun startNavigation() {
+        if (availableRoutes.getOrNull(selectedRouteIndex) == null) return
+        isNavigating = true
+        offRouteReadings = 0
+        lastAnnouncedManeuver = -1
+        renderRouteChoices()
+        val destinationName = selectedDestination?.name ?: "điểm đến"
+        speakVietnamese("Bắt đầu dẫn đường đến $destinationName. Hãy chú ý an toàn khi lái xe.")
+        routeInfo.text = "ĐANG DẪN ĐƯỜNG • ${destinationName}"
+        routeInfo.visibility = View.VISIBLE
+    }
+
+    private fun stopNavigation() {
+        isNavigating = false
+        offRouteReadings = 0
+        renderRouteChoices()
+        speakVietnamese("Đã kết thúc dẫn đường.")
+    }
+
+    private fun speakVietnamese(message: String) {
+        if (ttsReady) textToSpeech?.speak(message, TextToSpeech.QUEUE_ADD, null, "dg-traffic-${System.currentTimeMillis()}")
+    }
+
+    private fun updateNavigationProgress(location: Location) {
+        if (!isNavigating || routeRequestInProgress) return
+        val route = availableRoutes.getOrNull(selectedRouteIndex) ?: return
+        if (route.points.isEmpty()) return
+        var nearestIndex = 0
+        var nearestDistance = Double.MAX_VALUE
+        val stride = (route.points.size / 900).coerceAtLeast(1)
+        for (index in route.points.indices step stride) {
+            val point = route.points[index]
+            val distance = distanceBetweenMeters(
+                LatLng(location.latitude, location.longitude), point
+            )
+            if (distance < nearestDistance) {
+                nearestDistance = distance
+                nearestIndex = index
+            }
+        }
+        if (nearestDistance > 85.0) {
+            offRouteReadings++
+            if (offRouteReadings >= 3) {
+                val destination = selectedDestination
+                if (destination != null) {
+                    offRouteReadings = 0
+                    speakVietnamese("Bạn đang đi lệch khỏi lộ trình. Đang tính lại đường đi.")
+                    requestRoute(destination)
+                }
+            }
+            return
+        }
+        offRouteReadings = 0
+        val nextIndex = route.maneuvers.indexOfFirst {
+            it.pointIndex > nearestIndex && it.pointIndex != lastAnnouncedManeuver
+        }
+        if (nextIndex >= 0) {
+            val maneuver = route.maneuvers[nextIndex]
+            val maneuverPoint = route.points.getOrNull(maneuver.pointIndex)
+            if (maneuverPoint != null) {
+                val distanceToTurn = distanceBetweenMeters(
+                    LatLng(location.latitude, location.longitude), maneuverPoint
+                )
+                if (distanceToTurn <= 350.0) {
+                    val distanceText = if (distanceToTurn >= 100) "Trong ${(distanceToTurn / 50).toInt() * 50} mét, " else ""
+                    speakVietnamese(distanceText + maneuver.text)
+                    lastAnnouncedManeuver = maneuver.pointIndex
+                }
+            }
+        }
+        val remainingKm = route.distanceMeters * (1.0 - nearestIndex.toDouble() / route.points.size.coerceAtLeast(1)) / 1000.0
+        routeInfo.text = String.format(Locale.getDefault(), "ĐANG DẪN ĐƯỜNG • Còn %.1f km • %s", remainingKm.coerceAtLeast(0.0), selectedDestination?.name ?: "Điểm đến")
     }
 
     private fun selectRoute(index: Int) {
@@ -785,7 +906,15 @@ class MainActivity : AppCompatActivity() {
         vietMap?.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds.build(), dp(48)))
     }
 
-    data class RouteOption(val points: List<LatLng>, val distanceMeters: Double, val durationMs: Double, val firstInstruction: String, val sourceLabel: String = "")
+    data class RouteManeuver(val pointIndex: Int, val text: String, val distanceMeters: Double)
+    data class RouteOption(
+        val points: List<LatLng>,
+        val distanceMeters: Double,
+        val durationMs: Double,
+        val firstInstruction: String,
+        val sourceLabel: String = "",
+        val maneuvers: List<RouteManeuver> = emptyList()
+    )
     private fun renderSearchResults(places: List<SearchPlace>) {
         searchResultsContainer.removeAllViews()
         if (places.isEmpty()) {
@@ -1051,6 +1180,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         mapLoadHandler.removeCallbacks(mapLoadTimeout)
+        textToSpeech?.stop()
+        textToSpeech?.shutdown()
+        textToSpeech = null
         if (::vietMapView.isInitialized) vietMapView.onDestroy()
         super.onDestroy()
     }
