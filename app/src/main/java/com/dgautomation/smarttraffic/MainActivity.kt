@@ -104,6 +104,14 @@ class MainActivity : AppCompatActivity() {
     private var ttsReady = false
     private var navReceiverRegistered = false
     private lateinit var locateButton: TextView
+    private lateinit var mapFrame: FrameLayout
+    private var vehicleOverlay: TextView? = null
+    private var navigationHeader: View? = null
+    private var navigationFooter: View? = null
+    private var followVehicle = true
+    private var lastVehicleBearing = 0f
+    private var mapTouchStartX = 0f
+    private var mapTouchStartY = 0f
     private lateinit var searchInput: EditText
     private lateinit var searchResultsContainer: LinearLayout
     private var latestLocation: Location? = null
@@ -141,6 +149,11 @@ class MainActivity : AppCompatActivity() {
                 }
                 NavigationTrackingService.ACTION_STOPPED -> {
                     isNavigating = false
+                    followVehicle = true
+                    vehicleOverlay?.visibility = View.GONE
+                    navigationHeader?.visibility = View.VISIBLE
+                    navigationFooter?.visibility = View.VISIBLE
+                    if (::locateButton.isInitialized) locateButton.visibility = View.VISIBLE
                     offRouteReadings = 0
                     if (::routeOptionsContainer.isInitialized) renderRouteChoices()
                 }
@@ -155,6 +168,7 @@ class MainActivity : AppCompatActivity() {
             updateSpeed(location)
             updateCurrentLocationMarker(location)
             updateNavigationProgress(location)
+            if (isNavigating) updateNavigationCamera(location)
             val gpsAccuracyGood = location.accuracy > 0f && location.accuracy <= 35f
             gpsStatus.text = if (gpsAccuracyGood) {
                 "GPS ĐANG HOẠT ĐỘNG"
@@ -301,9 +315,10 @@ class MainActivity : AppCompatActivity() {
         limitCard.contentDescription = "Cài đặt giới hạn tốc độ và cảnh báo vượt tốc độ"
         speedRow.addView(limitCard)
         header.addView(speedRow)
+        navigationHeader = header
         root.addView(header)
 
-        val mapFrame = FrameLayout(this)
+        mapFrame = FrameLayout(this)
         root.addView(mapFrame, LinearLayout.LayoutParams(-1, 0, 1f))
         LayoutInflater.from(this).inflate(R.layout.vietmap_map_view, mapFrame, true)
 
@@ -315,6 +330,40 @@ class MainActivity : AppCompatActivity() {
         val messageParams = FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
         messageParams.setMargins(dp(12), 0, dp(12), dp(12))
         mapFrame.addView(mapMessage, messageParams)
+
+        vehicleOverlay = TextView(this).apply {
+            text = "🛵"
+            textSize = 34f
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                setStroke(dp(2), Color.rgb(20, 105, 220))
+                cornerRadius = dp(30).toFloat()
+            }
+            elevation = dp(14).toFloat()
+            visibility = View.GONE
+            contentDescription = "Vị trí và hướng di chuyển của phương tiện"
+        }
+        mapFrame.addView(vehicleOverlay, FrameLayout.LayoutParams(dp(58), dp(58), Gravity.CENTER))
+
+        vietMapView = mapFrame.findViewById(R.id.vmMapView)
+        vietMapView.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    mapTouchStartX = event.x
+                    mapTouchStartY = event.y
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dx = event.x - mapTouchStartX
+                    val dy = event.y - mapTouchStartY
+                    if (isNavigating && (kotlin.math.abs(dx) > dp(8) || kotlin.math.abs(dy) > dp(8))) {
+                        pauseVehicleFollowForManualMap()
+                    }
+                }
+            }
+            false
+        }
 
         val searchPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -438,8 +487,13 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.rgb(25, 105, 210))
             setBackgroundColor(Color.WHITE)
             elevation = dp(7).toFloat()
-            contentDescription = "Đưa bản đồ về vị trí hiện tại"
-            setOnClickListener { goToCurrentLocation() }
+            contentDescription = "Đưa bản đồ về vị trí phương tiện"
+            setOnClickListener {
+                if (isNavigating) {
+                    followVehicle = true
+                    latestLocation?.let { updateNavigationCamera(it, true) } ?: goToCurrentLocation()
+                } else goToCurrentLocation()
+            }
         }
         val locateParams = FrameLayout.LayoutParams(dp(52), dp(52), Gravity.END or Gravity.BOTTOM)
         locateParams.setMargins(0, 0, dp(16), dp(64))
@@ -495,6 +549,7 @@ class MainActivity : AppCompatActivity() {
             "VIETMAP • GPS • Đa tuyến • Dẫn đường giọng nói • Cảnh báo tốc độ",
             10f, Color.LTGRAY, false
         ).apply { setPadding(0, dp(10), 0, 0) })
+        navigationFooter = footer
         root.addView(footer)
         setContentView(root)
     }
@@ -1162,6 +1217,15 @@ class MainActivity : AppCompatActivity() {
     private fun startNavigation() {
         if (availableRoutes.getOrNull(selectedRouteIndex) == null) return
         isNavigating = true
+        followVehicle = true
+        navigationHeader?.visibility = View.GONE
+        navigationFooter?.visibility = View.GONE
+        vehicleOverlay?.apply {
+            text = if (selectedVehicle == "car") "🚗" else "🛵"
+            visibility = View.VISIBLE
+            rotation = lastVehicleBearing
+        }
+        locateButton.visibility = View.GONE
         if (::fusedLocation.isInitialized) fusedLocation.removeLocationUpdates(locationCallback)
         startNavigationTrackingService()
         offRouteReadings = 0
@@ -1171,10 +1235,16 @@ class MainActivity : AppCompatActivity() {
         speakVietnamese("Bắt đầu dẫn đường đến $destinationName. Hãy chú ý an toàn khi lái xe.")
         routeInfo.text = "ĐANG DẪN ĐƯỜNG • ${destinationName}"
         routeInfo.visibility = View.VISIBLE
+        latestLocation?.let { updateNavigationCamera(it, true) }
     }
 
     private fun stopNavigation() {
         isNavigating = false
+        followVehicle = true
+        vehicleOverlay?.visibility = View.GONE
+        navigationHeader?.visibility = View.VISIBLE
+        navigationFooter?.visibility = View.VISIBLE
+        locateButton.visibility = View.VISIBLE
         offRouteReadings = 0
         stopService(Intent(this, NavigationTrackingService::class.java))
         renderRouteChoices()
@@ -1206,6 +1276,34 @@ class MainActivity : AppCompatActivity() {
             android.widget.Toast.makeText(this, "Không thể khởi động GPS nền: ${error.localizedMessage}", android.widget.Toast.LENGTH_LONG).show()
             renderRouteChoices()
             enableMyLocationIfPermitted()
+        }
+    }
+
+    private fun pauseVehicleFollowForManualMap() {
+        if (!isNavigating || !followVehicle) return
+        followVehicle = false
+        vehicleOverlay?.visibility = View.GONE
+        locateButton.visibility = View.VISIBLE
+        locateButton.contentDescription = "Quay lại chế độ theo dõi phương tiện"
+    }
+
+    private fun updateNavigationCamera(location: Location, force: Boolean = false) {
+        if (!isNavigating) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && location.hasBearing() && location.speed > 1.0f) {
+            lastVehicleBearing = location.bearing
+        }
+        vehicleOverlay?.apply {
+            text = if (selectedVehicle == "car") "🚗" else "🛵"
+            rotation = lastVehicleBearing
+            visibility = if (followVehicle) View.VISIBLE else View.GONE
+        }
+        locateButton.visibility = if (followVehicle) View.GONE else View.VISIBLE
+        if (followVehicle || force) {
+            vietMap?.animateCamera(
+                CameraUpdateFactory.newLatLngZoom(
+                    LatLng(location.latitude, location.longitude), 18.0
+                )
+            )
         }
     }
 
@@ -1473,6 +1571,12 @@ class MainActivity : AppCompatActivity() {
     private fun updateCurrentLocationMarker(location: Location) {
         val map = vietMap ?: return
         if (!mapLoaded) return
+        if (isNavigating) {
+            currentLocationMarker?.let { map.removeMarker(it) }
+            currentLocationMarker = null
+            updateNavigationCamera(location)
+            return
+        }
         val point = LatLng(location.latitude, location.longitude)
         currentLocationMarker?.let { map.removeMarker(it) }
         currentLocationMarker = map.addMarker(
