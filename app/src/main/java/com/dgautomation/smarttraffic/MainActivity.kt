@@ -651,6 +651,7 @@ class MainActivity : AppCompatActivity() {
                 ?.addQueryParameter("point", "${destination.latitude},${destination.longitude}")
                 ?.addQueryParameter("vehicle", selectedVehicle)
                 ?.addQueryParameter("time", departureTime)
+                ?.apply { if (selectedVehicle == "car") addQueryParameter("annotations", "toll") }
                 ?.addQueryParameter("points_encoded", "false")
                 ?.addQueryParameter("alternative", "true")
                 ?.build()
@@ -711,6 +712,8 @@ class MainActivity : AppCompatActivity() {
                                                 }
                                             }
                                             val first = maneuvers.firstOrNull()?.text.orEmpty()
+                                            val tollCost = path.optDouble("toll_cost", 0.0)
+                                            val tollStationCount = path.optJSONArray("tolls")?.length() ?: 0
                                             collected.add(
                                                 RouteOption(
                                                     points,
@@ -718,7 +721,9 @@ class MainActivity : AppCompatActivity() {
                                                     path.optDouble("time", 0.0),
                                                     first,
                                                     candidate.label,
-                                                    maneuvers
+                                                    maneuvers,
+                                                    tollCost,
+                                                    tollStationCount
                                                 )
                                             )
                                         }
@@ -1007,7 +1012,12 @@ class MainActivity : AppCompatActivity() {
             val minutes = (route.durationMs / 60000.0).toInt().coerceAtLeast(1)
             val km = route.distanceMeters / 1000.0
             val row = TextView(this).apply {
-                text = String.format(Locale.getDefault(), "%s Tuyến %d • %.1f km • %d phút", if (index == 0) "★" else "↗", index + 1, km, minutes)
+                val tollLabel = when {
+                    route.tollCostVnd > 0.0 -> " • Phí ${String.format(Locale.getDefault(), "%,.0f", route.tollCostVnd)}đ"
+                    route.tollStationCount > 0 -> " • ${route.tollStationCount} trạm phí"
+                    else -> ""
+                }
+                text = String.format(Locale.getDefault(), "%s Tuyến %d • %.1f km • %d phút", if (index == 0) "★" else "↗", index + 1, km, minutes) + tollLabel
                 textSize = 12f
                 setTextColor(if (index == selectedRouteIndex) Color.WHITE else Color.rgb(35, 50, 68))
                 setPadding(dp(9), dp(9), dp(9), dp(9))
@@ -1164,7 +1174,9 @@ class MainActivity : AppCompatActivity() {
         val durationMs: Double,
         val firstInstruction: String,
         val sourceLabel: String = "",
-        val maneuvers: List<RouteManeuver> = emptyList()
+        val maneuvers: List<RouteManeuver> = emptyList(),
+        val tollCostVnd: Double = 0.0,
+        val tollStationCount: Int = 0
     )
     private fun renderSearchResults(places: List<SearchPlace>) {
         searchResultsContainer.removeAllViews()
