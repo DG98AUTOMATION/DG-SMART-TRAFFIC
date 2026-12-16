@@ -101,6 +101,7 @@ class NavigationTrackingService : Service() {
     private fun stopTracking() {
         locationCallback?.let { fusedLocation.removeLocationUpdates(it) }
         locationCallback = null
+        sendBroadcast(Intent(ACTION_STOPPED).setPackage(packageName))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } else {
@@ -121,6 +122,7 @@ class NavigationTrackingService : Service() {
     companion object {
         const val ACTION_LOCATION = "com.dgautomation.smarttraffic.NAV_LOCATION"
         const val ACTION_STOP = "com.dgautomation.smarttraffic.STOP_NAVIGATION"
+        const val ACTION_STOPPED = "com.dgautomation.smarttraffic.NAV_STOPPED"
         const val EXTRA_LATITUDE = "latitude"
         const val EXTRA_LONGITUDE = "longitude"
         const val EXTRA_ACCURACY = "accuracy"
