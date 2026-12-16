@@ -29,6 +29,8 @@ import vn.vietmap.vietmapsdk.geometry.LatLng
 import vn.vietmap.vietmapsdk.maps.MapView
 import vn.vietmap.vietmapsdk.maps.Style
 import vn.vietmap.vietmapsdk.maps.VietMapGL
+import vn.vietmap.vietmapsdk.annotations.Marker
+import vn.vietmap.vietmapsdk.annotations.MarkerOptions
 import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
@@ -40,6 +42,8 @@ class MainActivity : AppCompatActivity() {
     private var vietMap: VietMapGL? = null
     private var hasCenteredMap = false
     private var mapLoaded = false
+    private var currentLocationMarker: Marker? = null
+    private lateinit var locateButton: TextView
     private val mapLoadHandler = Handler(Looper.getMainLooper())
     private val mapLoadTimeout = Runnable {
         if (!mapLoaded && ::mapMessage.isInitialized) {
@@ -52,6 +56,7 @@ class MainActivity : AppCompatActivity() {
         override fun onLocationResult(result: LocationResult) {
             val location = result.lastLocation ?: return
             updateSpeed(location)
+            updateCurrentLocationMarker(location)
             gpsStatus.text = if (location.hasAccuracy() && location.accuracy <= 35f) {
                 "GPS ĐANG HOẠT ĐỘNG"
             } else {
@@ -187,6 +192,21 @@ class MainActivity : AppCompatActivity() {
         messageParams.setMargins(dp(12), 0, dp(12), dp(12))
         mapFrame.addView(mapMessage, messageParams)
 
+        // Floating recenter control.
+        locateButton = TextView(this).apply {
+            text = "◎"
+            textSize = 30f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(25, 105, 210))
+            setBackgroundColor(Color.WHITE)
+            elevation = dp(7).toFloat()
+            contentDescription = "Đưa bản đồ về vị trí hiện tại"
+            setOnClickListener { goToCurrentLocation() }
+        }
+        val locateParams = FrameLayout.LayoutParams(dp(52), dp(52), Gravity.END or Gravity.BOTTOM)
+        locateParams.setMargins(0, 0, dp(16), dp(64))
+        mapFrame.addView(locateButton, locateParams)
+
         val footer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(14))
@@ -268,6 +288,47 @@ class MainActivity : AppCompatActivity() {
             .setMinUpdateIntervalMillis(500L)
             .build()
         fusedLocation.requestLocationUpdates(request, locationCallback, mainLooper)
+    }
+
+    private fun updateCurrentLocationMarker(location: Location) {
+        val map = vietMap ?: return
+        if (!mapLoaded) return
+        val point = LatLng(location.latitude, location.longitude)
+        currentLocationMarker?.let { map.removeMarker(it) }
+        currentLocationMarker = map.addMarker(
+            MarkerOptions().position(point).title("Vị trí hiện tại")
+        )
+    }
+
+    private fun goToCurrentLocation() {
+        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
+            != PackageManager.PERMISSION_GRANTED &&
+            ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestLocationPermissionIfNeeded()
+            return
+        }
+        fusedLocation.lastLocation
+            .addOnSuccessListener { location ->
+                if (location != null) {
+                    updateCurrentLocationMarker(location)
+                    vietMap?.animateCamera(
+                        CameraUpdateFactory.newLatLngZoom(
+                            LatLng(location.latitude, location.longitude), 17.0
+                        )
+                    )
+                    hasCenteredMap = true
+                    gpsStatus.text = "GPS ĐANG HOẠT ĐỘNG"
+                } else {
+                    gpsStatus.text = "ĐANG TÌM VỊ TRÍ GPS…"
+                    hasCenteredMap = false
+                    enableMyLocationIfPermitted()
+                }
+            }
+            .addOnFailureListener {
+                gpsStatus.text = "KHÔNG LẤY ĐƯỢC VỊ TRÍ GPS"
+            }
     }
 
     private fun updateSpeed(location: Location) {
