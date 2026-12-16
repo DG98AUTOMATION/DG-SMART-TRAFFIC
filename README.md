@@ -2,38 +2,37 @@
 
 Android navigation and driver-assistance application for cars and motorcycles.
 
-## Phase 1 baseline
+## Phase 1 – VIETMAP integration
 
 - Native Android application using Kotlin.
-- Google Maps SDK integration point.
+- Official VIETMAP Android Maps SDK (2.1.0).
+- VIETMAP vector street map style for Vietnam.
 - Foreground GPS permission and live GPS speed display.
 - Basic driving dashboard.
 - GitHub Actions workflow to build and upload a debug APK.
 
+## VIETMAP setup
+
+Create a free account at https://maps.vietmap.vn/console-v2/register and verify your email. New accounts currently receive 60,000 trial transactions without a credit card.
+
+The registration email provides two different keys:
+
+- **Tilemap key**: used in this Android app to render the base map. Add it as a GitHub Actions repository secret named `VIETMAP_TILE_API_KEY`.
+- **Services key**: used for address search, geocoding and routing APIs. Keep it on a backend; do not put it in the APK.
+
+To add the tile key:
+1. Open repository Settings.
+2. Select Secrets and variables → Actions.
+3. Select New repository secret.
+4. Name: `VIETMAP_TILE_API_KEY`.
+5. Value: paste the VIETMAP Tilemap key from the registration email.
+
+The key is injected into the debug APK at build time. Tilemap keys are client-side keys and should be restricted/monitored in the VIETMAP console where supported. Never commit a Services key to source control.
+
 ## Build
 
-The GitHub Actions workflow runs on every push to `main` and can also be started manually:
-
-1. Open **Actions** in this repository.
-2. Select **build-debug-apk**.
-3. Select **Run workflow**.
-4. Download the `DG-Smart-Traffic-debug` artifact when the run succeeds.
-
-The APK is created at `app/build/outputs/apk/debug/app-debug.apk`.
-
-## Google Maps API key
-
-The source does not contain a secret API key. To render Google Maps, add a repository Actions secret:
-
-- Name: `GOOGLE_MAPS_API_KEY`
-- Value: an Android-restricted Google Maps Platform API key with Maps SDK for Android enabled.
-
-Without this secret, the Android project can still compile, but the Google map tiles will not load. Google Maps Platform may require a billing account; this project prioritizes free usage and does not silently switch on paid services.
+The workflow runs on every push to `main` and can also be started manually from Actions. Download artifact `DG-Smart-Traffic-vietmap-debug` after a successful run.
 
 ## Current limitations
 
-Phase 1 is a foundation, not a complete navigation product. Route guidance, road-specific speed limits, traffic-light and camera datasets, voice alerts, background navigation, and community reports are planned for later phases. The speed shown is the device's GPS speed and can be unavailable or inaccurate when GPS reception is poor.
-
-## Package
-
-`com.dgautomation.smarttraffic`
+Phase 1 is a foundation, not a complete navigation product. Route guidance, road-specific speed limits, traffic-light and camera datasets, voice alerts, background navigation, and community reports are planned for later phases. GPS speed can be unavailable or inaccurate when GPS reception is poor.
