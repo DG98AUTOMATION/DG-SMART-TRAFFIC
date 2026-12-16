@@ -418,11 +418,11 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        alerts.addView(infoPill("ĐÈN GIAO THÔNG", "Chưa có dữ liệu"), LinearLayout.LayoutParams(0, -2, 1f))
+        alerts.addView(infoPill("GIAO THÔNG", "Bật lớp trên bản đồ"), LinearLayout.LayoutParams(0, -2, 1f))
         alerts.addView(infoPill("CAMERA", "Chưa có dữ liệu"), LinearLayout.LayoutParams(0, -2, 1f))
         footer.addView(alerts)
         footer.addView(label(
-            "Giai đoạn 2 • Tìm kiếm địa điểm, chọn điểm đến và lưu lịch sử tìm kiếm.",
+            "VIETMAP • GPS • Đa tuyến • Dẫn đường giọng nói • Cảnh báo tốc độ",
             10f, Color.LTGRAY, false
         ).apply { setPadding(0, dp(10), 0, 0) })
         root.addView(footer)
