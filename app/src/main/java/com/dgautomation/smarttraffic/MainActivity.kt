@@ -312,11 +312,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun searchPlaces(query: String) {
+        searchRunnable?.let { searchHandler.removeCallbacks(it) }
         val builder = okhttp3.HttpUrl.Builder()
             .scheme("https").host("photon.komoot.io").addPathSegment("api")
             .addQueryParameter("q", query)
             .addQueryParameter("limit", "7")
-            .addQueryParameter("lang", "en")
+            .addQueryParameter("lang", "vi")
         latestLocation?.let {
             builder.addQueryParameter("lat", it.latitude.toString())
             builder.addQueryParameter("lon", it.longitude.toString())
@@ -400,6 +401,7 @@ class MainActivity : AppCompatActivity() {
         )
         map.animateCamera(CameraUpdateFactory.newLatLngZoom(point, 16.0))
         saveSearchHistory(place)
+        searchRunnable?.let { searchHandler.removeCallbacks(it) }
         searchInput.setText(place.name)
         searchInput.clearFocus()
         searchResultsContainer.visibility = View.GONE
