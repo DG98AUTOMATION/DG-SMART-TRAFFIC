@@ -6,6 +6,9 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import androidx.appcompat.app.AlertDialog
 import android.content.Context
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.inputmethod.InputMethodManager
@@ -26,6 +29,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
@@ -92,6 +96,7 @@ class MainActivity : AppCompatActivity() {
     private var lastAnnouncedManeuver = -1
     private var textToSpeech: TextToSpeech? = null
     private var ttsReady = false
+    private var navReceiverRegistered = false
     private lateinit var locateButton: TextView
     private lateinit var searchInput: EditText
     private lateinit var searchResultsContainer: LinearLayout
@@ -104,6 +109,36 @@ class MainActivity : AppCompatActivity() {
         if (!mapLoaded && ::mapMessage.isInitialized) {
             mapMessage.text = "Không tải được bản đồ. Kiểm tra Internet, Tilemap key và quyền sử dụng Tilemap trong VIETMAP Console."
             mapMessage.visibility = View.VISIBLE
+        }
+    }
+
+    private val navLocationReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                NavigationTrackingService.ACTION_LOCATION -> {
+                    val latitude = intent.getDoubleExtra(NavigationTrackingService.EXTRA_LATITUDE, 0.0)
+                    val longitude = intent.getDoubleExtra(NavigationTrackingService.EXTRA_LONGITUDE, 0.0)
+                    val location = Location("DGNavigationService").apply {
+                        this.latitude = latitude
+                        this.longitude = longitude
+                        val accuracy = intent.getFloatExtra(NavigationTrackingService.EXTRA_ACCURACY, -1f)
+                        if (accuracy >= 0f) setAccuracy(accuracy)
+                        val speed = intent.getFloatExtra(NavigationTrackingService.EXTRA_SPEED, -1f)
+                        if (speed >= 0f) setSpeed(speed)
+                        val bearing = intent.getFloatExtra(NavigationTrackingService.EXTRA_BEARING, -1f)
+                        if (bearing >= 0f && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) setBearing(bearing)
+                    }
+                    latestLocation = location
+                    updateSpeed(location)
+                    updateNavigationProgress(location)
+                    if (mapLoaded) updateCurrentLocationMarker(location)
+                }
+                NavigationTrackingService.ACTION_STOPPED -> {
+                    isNavigating = false
+                    offRouteReadings = 0
+                    if (::routeOptionsContainer.isInitialized) renderRouteChoices()
+                }
+            }
         }
     }
 
@@ -140,6 +175,15 @@ class MainActivity : AppCompatActivity() {
         fusedLocation = LocationServices.getFusedLocationProviderClient(this)
         buildScreen()
         loadSpeedLimit()
+        ContextCompat.registerReceiver(
+            this, navLocationReceiver,
+            IntentFilter().apply {
+                addAction(NavigationTrackingService.ACTION_LOCATION)
+                addAction(NavigationTrackingService.ACTION_STOPPED)
+            },
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        navReceiverRegistered = true
         textToSpeech = TextToSpeech(this) { status ->
             ttsReady = status == TextToSpeech.SUCCESS
             if (ttsReady) {
@@ -941,6 +985,7 @@ class MainActivity : AppCompatActivity() {
     private fun startNavigation() {
         if (availableRoutes.getOrNull(selectedRouteIndex) == null) return
         isNavigating = true
+        startNavigationTrackingService()
         offRouteReadings = 0
         lastAnnouncedManeuver = -1
         renderRouteChoices()
@@ -953,8 +998,32 @@ class MainActivity : AppCompatActivity() {
     private fun stopNavigation() {
         isNavigating = false
         offRouteReadings = 0
+        stopService(Intent(this, NavigationTrackingService::class.java))
         renderRouteChoices()
         speakVietnamese("Đã kết thúc dẫn đường.")
+    }
+
+    private fun startNavigationTrackingService() {
+        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
+            ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestLocationPermissionIfNeeded()
+            return
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            ActivityCompat.requestPermissions(
+                this, arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), NOTIFICATION_PERMISSION_REQUEST
+            )
+        }
+        try {
+            ContextCompat.startForegroundService(this, Intent(this, NavigationTrackingService::class.java))
+        } catch (error: Exception) {
+            isNavigating = false
+            android.widget.Toast.makeText(this, "Không thể khởi động GPS nền: ${error.localizedMessage}", android.widget.Toast.LENGTH_LONG).show()
+            renderRouteChoices()
+        }
     }
 
     private fun speakVietnamese(message: String) {
@@ -1178,6 +1247,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun enableMyLocationIfPermitted() {
+        if (isNavigating) return
         if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
             == PackageManager.PERMISSION_GRANTED ||
             ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION)
@@ -1352,6 +1422,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         mapLoadHandler.removeCallbacks(mapLoadTimeout)
+        if (navReceiverRegistered) {
+            unregisterReceiver(navLocationReceiver)
+            navReceiverRegistered = false
+        }
         textToSpeech?.stop()
         textToSpeech?.shutdown()
         textToSpeech = null
@@ -1366,5 +1440,6 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val LOCATION_PERMISSION_REQUEST = 1001
+        private const val NOTIFICATION_PERMISSION_REQUEST = 1002
     }
 }
