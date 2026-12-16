@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.location.Location
 import android.os.Bundle
 import android.view.Gravity
+import android.view.LayoutInflater
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -17,20 +18,23 @@ import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
-import com.google.android.gms.maps.CameraUpdateFactory
-import com.google.android.gms.maps.GoogleMap
-import com.google.android.gms.maps.OnMapReadyCallback
-import com.google.android.gms.maps.SupportMapFragment
-import com.google.android.gms.maps.model.LatLng
+import vn.vietmap.vietmapsdk.Vietmap
+import vn.vietmap.vietmapsdk.camera.CameraUpdateFactory
+import vn.vietmap.vietmapsdk.geometry.LatLng
+import vn.vietmap.vietmapsdk.maps.MapView
+import vn.vietmap.vietmapsdk.maps.Style
+import vn.vietmap.vietmapsdk.maps.VietMapGL
 import java.util.Locale
 
-class MainActivity : AppCompatActivity(), OnMapReadyCallback {
+class MainActivity : AppCompatActivity() {
     private lateinit var speedValue: TextView
     private lateinit var gpsStatus: TextView
     private lateinit var mapMessage: TextView
+    private lateinit var vietMapView: MapView
     private lateinit var fusedLocation: com.google.android.gms.location.FusedLocationProviderClient
-    private var googleMap: GoogleMap? = null
+    private var vietMap: VietMapGL? = null
     private var hasCenteredMap = false
+    private var mapLoaded = false
 
     private val locationCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
@@ -41,11 +45,13 @@ class MainActivity : AppCompatActivity(), OnMapReadyCallback {
             } else {
                 "GPS ĐANG TÌM TÍN HIỆU"
             }
-            googleMap?.let { map ->
+            vietMap?.let { map ->
                 if (!hasCenteredMap) {
-                    map.animateCamera(CameraUpdateFactory.newLatLngZoom(
-                        LatLng(location.latitude, location.longitude), 16f
-                    ))
+                    map.animateCamera(
+                        CameraUpdateFactory.newLatLngZoom(
+                            LatLng(location.latitude, location.longitude), 16.0
+                        )
+                    )
                     hasCenteredMap = true
                 }
             }
@@ -54,19 +60,31 @@ class MainActivity : AppCompatActivity(), OnMapReadyCallback {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Vietmap.getInstance(this)
         fusedLocation = LocationServices.getFusedLocationProviderClient(this)
         buildScreen()
 
-        val fragment = SupportMapFragment.newInstance()
-        supportFragmentManager.beginTransaction()
-            .replace(mapContainerId, fragment)
-            .commit()
-        fragment.getMapAsync(this)
-
+        vietMapView = findViewById(R.id.vmMapView)
+        vietMapView.onCreate(savedInstanceState)
+        if (BuildConfig.VIETMAP_TILE_API_KEY == "YOUR_VIETMAP_TILE_API_KEY" ||
+            BuildConfig.VIETMAP_TILE_API_KEY.isBlank()
+        ) {
+            mapMessage.text = "Chưa có VIETMAP Tilemap API Key. Thêm secret VIETMAP_TILE_API_KEY trên GitHub rồi build lại."
+            mapMessage.visibility = View.VISIBLE
+        } else {
+            mapMessage.text = "Đang kết nối bản đồ VIETMAP…"
+            vietMapView.getMapAsync { map ->
+                vietMap = map
+                val styleUrl = "https://maps.vietmap.vn/maps/styles/tm/style.json?apikey=${BuildConfig.VIETMAP_TILE_API_KEY}"
+                map.setStyle(Style.Builder().fromUri(styleUrl)) {
+                    mapLoaded = true
+                    mapMessage.visibility = View.GONE
+                    enableMyLocationIfPermitted()
+                }
+            }
+        }
         requestLocationPermissionIfNeeded()
     }
-
-    private var mapContainerId: Int = View.generateViewId()
 
     private fun buildScreen() {
         val root = LinearLayout(this).apply {
@@ -112,13 +130,11 @@ class MainActivity : AppCompatActivity(), OnMapReadyCallback {
         header.addView(speedRow)
         root.addView(header)
 
-        val mapFrame = FrameLayout(this).apply { id = mapContainerId }
+        val mapFrame = FrameLayout(this)
         root.addView(mapFrame, LinearLayout.LayoutParams(-1, 0, 1f))
+        LayoutInflater.from(this).inflate(R.layout.vietmap_map_view, mapFrame, true)
 
-        mapMessage = label(
-            "Đang tải bản đồ Google Maps…\nCần cấu hình GOOGLE_MAPS_API_KEY để hiển thị bản đồ.",
-            12f, Color.WHITE, false
-        ).apply {
+        mapMessage = label("Đang tải bản đồ VIETMAP…", 12f, Color.WHITE, false).apply {
             gravity = Gravity.CENTER
             setPadding(dp(14), dp(10), dp(14), dp(10))
             setBackgroundColor(Color.rgb(35, 48, 65))
@@ -140,7 +156,7 @@ class MainActivity : AppCompatActivity(), OnMapReadyCallback {
         alerts.addView(infoPill("CAMERA", "Chưa có dữ liệu"), LinearLayout.LayoutParams(0, -2, 1f))
         footer.addView(alerts)
         footer.addView(label(
-            "Giai đoạn 1 • Bản đồ và GPS nền tảng. Cảnh báo giao thông sẽ được triển khai ở các giai đoạn tiếp theo.",
+            "Giai đoạn 1 • VIETMAP + GPS. Cảnh báo giao thông sẽ được triển khai ở các giai đoạn tiếp theo.",
             10f, Color.LTGRAY, false
         ).apply { setPadding(0, dp(10), 0, 0) })
         root.addView(footer)
@@ -166,15 +182,6 @@ class MainActivity : AppCompatActivity(), OnMapReadyCallback {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    override fun onMapReady(map: GoogleMap) {
-        googleMap = map
-        map.uiSettings.isZoomControlsEnabled = true
-        map.uiSettings.isCompassEnabled = true
-        map.uiSettings.isMapToolbarEnabled = false
-        mapMessage.text = "Bản đồ Google Maps\nĐang chờ quyền định vị…"
-        enableMyLocationIfPermitted()
-    }
-
     private fun requestLocationPermissionIfNeeded() {
         if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
             != PackageManager.PERMISSION_GRANTED
@@ -190,16 +197,13 @@ class MainActivity : AppCompatActivity(), OnMapReadyCallback {
     }
 
     private fun enableMyLocationIfPermitted() {
-        val map = googleMap ?: return
         if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
             == PackageManager.PERMISSION_GRANTED ||
             ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION)
             == PackageManager.PERMISSION_GRANTED
         ) {
             try {
-                map.isMyLocationEnabled = true
-                mapMessage.visibility = View.GONE
-                startLocationUpdates()
+                if (mapLoaded) startLocationUpdates()
             } catch (_: SecurityException) {
                 gpsStatus.text = "CHƯA CÓ QUYỀN GPS"
             }
@@ -246,14 +250,41 @@ class MainActivity : AppCompatActivity(), OnMapReadyCallback {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (::vietMapView.isInitialized) vietMapView.onStart()
+    }
+
     override fun onResume() {
         super.onResume()
+        if (::vietMapView.isInitialized) vietMapView.onResume()
         if (::fusedLocation.isInitialized) enableMyLocationIfPermitted()
     }
 
     override fun onPause() {
-        super.onPause()
+        if (::vietMapView.isInitialized) vietMapView.onPause()
         if (::fusedLocation.isInitialized) fusedLocation.removeLocationUpdates(locationCallback)
+        super.onPause()
+    }
+
+    override fun onStop() {
+        if (::vietMapView.isInitialized) vietMapView.onStop()
+        super.onStop()
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        if (::vietMapView.isInitialized) vietMapView.onLowMemory()
+    }
+
+    override fun onDestroy() {
+        if (::vietMapView.isInitialized) vietMapView.onDestroy()
+        super.onDestroy()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        if (::vietMapView.isInitialized) vietMapView.onSaveInstanceState(outState)
+        super.onSaveInstanceState(outState)
     }
 
     companion object {
