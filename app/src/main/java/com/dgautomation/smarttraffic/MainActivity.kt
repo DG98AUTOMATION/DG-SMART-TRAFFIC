@@ -3,6 +3,9 @@ package com.dgautomation.smarttraffic
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.drawable.GradientDrawable
 import androidx.appcompat.app.AlertDialog
 import android.content.Context
@@ -17,6 +20,11 @@ import android.os.Bundle
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.view.Surface
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -38,6 +46,7 @@ import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import vn.vietmap.vietmapsdk.Vietmap
 import vn.vietmap.vietmapsdk.camera.CameraUpdateFactory
+import vn.vietmap.vietmapsdk.camera.CameraPosition
 import vn.vietmap.vietmapsdk.geometry.LatLng
 import vn.vietmap.vietmapsdk.maps.MapView
 import vn.vietmap.vietmapsdk.maps.Style
@@ -107,7 +116,35 @@ class MainActivity : AppCompatActivity() {
     private lateinit var mapFrame: FrameLayout
     private var searchPanelContainer: View? = null
     private var vehicleModeToggle: View? = null
-    private var vehicleOverlay: TextView? = null
+    private var vehicleOverlay: NavigationArrowView? = null
+    private lateinit var sensorManager: SensorManager
+    private var rotationSensor: Sensor? = null
+    private var sensorHeading = 0f
+    private var hasSensorHeading = false
+    private var lastCameraHeading = 0f
+    private val headingSensorListener = object : SensorEventListener {
+        private val rotationMatrix = FloatArray(9)
+        private val orientation = FloatArray(3)
+        override fun onSensorChanged(event: SensorEvent) {
+            if (event.sensor.type != Sensor.TYPE_ROTATION_VECTOR || !isNavigating) return
+            SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
+            val displayRotation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display?.rotation ?: Surface.ROTATION_0 else @Suppress("DEPRECATION") windowManager.defaultDisplay.rotation
+            val remapped = FloatArray(9)
+            val axes = when (displayRotation) {
+                Surface.ROTATION_90 -> Pair(SensorManager.AXIS_Y, SensorManager.AXIS_MINUS_X)
+                Surface.ROTATION_180 -> Pair(SensorManager.AXIS_MINUS_X, SensorManager.AXIS_MINUS_Y)
+                Surface.ROTATION_270 -> Pair(SensorManager.AXIS_MINUS_Y, SensorManager.AXIS_X)
+                else -> Pair(SensorManager.AXIS_X, SensorManager.AXIS_Y)
+            }
+            SensorManager.remapCoordinateSystem(rotationMatrix, axes.first, axes.second, remapped)
+            SensorManager.getOrientation(remapped, orientation)
+            val degrees = Math.toDegrees(orientation[0].toDouble()).toFloat()
+            sensorHeading = (degrees + 360f) % 360f
+            hasSensorHeading = true
+            if (isNavigating && followVehicle) latestLocation?.let { updateNavigationCamera(it) }
+        }
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
     private var navigationHeader: View? = null
     private var navigationFooter: View? = null
     private var followVehicle = true
@@ -211,6 +248,8 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         enableImmersiveMode()
         fusedLocation = LocationServices.getFusedLocationProviderClient(this)
+        sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        rotationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
         buildScreen()
         loadSpeedLimit()
         ContextCompat.registerReceiver(
@@ -348,21 +387,12 @@ class MainActivity : AppCompatActivity() {
         messageParams.setMargins(dp(12), 0, dp(12), dp(12))
         mapFrame.addView(mapMessage, messageParams)
 
-        vehicleOverlay = TextView(this).apply {
-            text = "🛵"
-            textSize = 34f
-            gravity = Gravity.CENTER
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            background = GradientDrawable().apply {
-                setColor(Color.WHITE)
-                setStroke(dp(2), Color.rgb(20, 105, 220))
-                cornerRadius = dp(30).toFloat()
-            }
-            elevation = dp(14).toFloat()
+        vehicleOverlay = NavigationArrowView(this).apply {
+            elevation = dp(18).toFloat()
             visibility = View.GONE
-            contentDescription = "Vị trí và hướng di chuyển của phương tiện"
+            contentDescription = "Mũi tên xanh chỉ hướng di chuyển của phương tiện"
         }
-        mapFrame.addView(vehicleOverlay, FrameLayout.LayoutParams(dp(58), dp(58), Gravity.CENTER))
+        mapFrame.addView(vehicleOverlay, FrameLayout.LayoutParams(dp(64), dp(76), Gravity.CENTER))
 
         vietMapView = mapFrame.findViewById(R.id.vmMapView)
         vietMapView.setOnTouchListener { _, event ->
@@ -1290,12 +1320,12 @@ class MainActivity : AppCompatActivity() {
         navigationHeader?.visibility = View.GONE
         navigationFooter?.visibility = View.GONE
         vehicleOverlay?.apply {
-            text = if (selectedVehicle == "car") "🚗" else "🛵"
             visibility = View.VISIBLE
-            rotation = lastVehicleBearing
+            rotation = 0f
         }
         locateButton.visibility = View.GONE
         if (::fusedLocation.isInitialized) fusedLocation.removeLocationUpdates(locationCallback)
+        rotationSensor?.let { sensorManager.registerListener(headingSensorListener, it, SensorManager.SENSOR_DELAY_GAME) }
         startNavigationTrackingService()
         offRouteReadings = 0
         lastAnnouncedManeuver = -1
@@ -1318,6 +1348,7 @@ class MainActivity : AppCompatActivity() {
         isNavigating = false
         followVehicle = true
         vehicleOverlay?.visibility = View.GONE
+        if (::sensorManager.isInitialized) sensorManager.unregisterListener(headingSensorListener)
         navigationHeader?.visibility = View.VISIBLE
         navigationFooter?.visibility = View.VISIBLE
         locateButton.visibility = View.VISIBLE
@@ -1382,12 +1413,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateNavigationCamera(location: Location, force: Boolean = false) {
         if (!isNavigating) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && location.hasBearing() && location.speed > 1.0f) {
-            lastVehicleBearing = location.bearing
-        }
+        val gpsBearingIsReliable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && location.hasBearing() && location.speed >= 2.2f && location.accuracy <= 35f
+        val heading = if (gpsBearingIsReliable) location.bearing else if (hasSensorHeading) sensorHeading else lastVehicleBearing
+        lastVehicleBearing = heading
         vehicleOverlay?.apply {
-            text = if (selectedVehicle == "car") "🚗" else "🛵"
-            rotation = lastVehicleBearing
+            rotation = 0f
             visibility = if (followVehicle) View.VISIBLE else View.GONE
         }
         locateButton.visibility = if (followVehicle) View.GONE else View.VISIBLE
@@ -1399,9 +1429,15 @@ class MainActivity : AppCompatActivity() {
             }
         }
         if (followVehicle || force) {
+            val target = LatLng(location.latitude, location.longitude)
             vietMap?.animateCamera(
-                CameraUpdateFactory.newLatLngZoom(
-                    LatLng(location.latitude, location.longitude), 18.0
+                CameraUpdateFactory.newCameraPosition(
+                    CameraPosition.Builder()
+                        .target(target)
+                        .zoom(18.5)
+                        .bearing(heading.toDouble())
+                        .tilt(48.0)
+                        .build()
                 )
             )
         }
@@ -1800,10 +1836,14 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         enableImmersiveMode()
         if (::vietMapView.isInitialized) vietMapView.onResume()
+        if (isNavigating && ::sensorManager.isInitialized) rotationSensor?.let {
+            sensorManager.registerListener(headingSensorListener, it, SensorManager.SENSOR_DELAY_GAME)
+        }
         if (::fusedLocation.isInitialized) enableMyLocationIfPermitted()
     }
 
     override fun onPause() {
+        if (::sensorManager.isInitialized) sensorManager.unregisterListener(headingSensorListener)
         if (::vietMapView.isInitialized) vietMapView.onPause()
         if (::fusedLocation.isInitialized) fusedLocation.removeLocationUpdates(locationCallback)
         super.onPause()
@@ -1820,6 +1860,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (::sensorManager.isInitialized) sensorManager.unregisterListener(headingSensorListener)
         mapLoadHandler.removeCallbacks(mapLoadTimeout)
         if (navReceiverRegistered) {
             unregisterReceiver(navLocationReceiver)
@@ -1835,6 +1876,41 @@ class MainActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         if (::vietMapView.isInitialized) vietMapView.onSaveInstanceState(outState)
         super.onSaveInstanceState(outState)
+    }
+
+
+    private inner class NavigationArrowView(context: Context) : View(context) {
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(0, 132, 255)
+            style = Paint.Style.FILL
+            setShadowLayer(dp(3).toFloat(), 0f, dp(2).toFloat(), Color.BLACK)
+        }
+        private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeWidth = dp(4).toFloat()
+            strokeJoin = Paint.Join.ROUND
+            strokeCap = Paint.Cap.ROUND
+        }
+        private val arrowPath = Path()
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            arrowPath.reset()
+            arrowPath.moveTo(w * 0.50f, h * 0.04f)
+            arrowPath.cubicTo(w * 0.58f, h * 0.03f, w * 0.66f, h * 0.10f, w * 0.62f, h * 0.20f)
+            arrowPath.lineTo(w * 0.57f, h * 0.61f)
+            arrowPath.cubicTo(w * 0.56f, h * 0.70f, w * 0.52f, h * 0.73f, w * 0.47f, h * 0.65f)
+            arrowPath.lineTo(w * 0.38f, h * 0.52f)
+            arrowPath.lineTo(w * 0.20f, h * 0.69f)
+            arrowPath.cubicTo(w * 0.11f, h * 0.76f, w * 0.04f, h * 0.67f, w * 0.11f, h * 0.58f)
+            arrowPath.lineTo(w * 0.40f, h * 0.12f)
+            arrowPath.cubicTo(w * 0.43f, h * 0.07f, w * 0.46f, h * 0.04f, w * 0.50f, h * 0.04f)
+            arrowPath.close()
+            canvas.drawPath(arrowPath, outlinePaint)
+            canvas.drawPath(arrowPath, fillPaint)
+        }
     }
 
     companion object {
