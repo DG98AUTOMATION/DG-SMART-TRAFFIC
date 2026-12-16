@@ -57,7 +57,7 @@ class NavigationTrackingService : Service() {
                         .putExtra(EXTRA_LONGITUDE, location.longitude)
                         .putExtra(EXTRA_ACCURACY, if (location.hasAccuracy()) location.accuracy else -1f)
                         .putExtra(EXTRA_SPEED, if (location.hasSpeed()) location.speed else -1f)
-                        .putExtra(EXTRA_BEARING, if (location.hasBearing()) location.bearing else -1f)
+                        .putExtra(EXTRA_BEARING, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && location.hasBearing()) location.bearing else -1f)
                     sendBroadcast(update)
                 }
             }
@@ -101,7 +101,12 @@ class NavigationTrackingService : Service() {
     private fun stopTracking() {
         locationCallback?.let { fusedLocation.removeLocationUpdates(it) }
         locationCallback = null
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE) else @Suppress("DEPRECATION") stopForeground(true)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } else {
+            @Suppress("DEPRECATION")
+            stopForeground(true)
+        }
         stopSelf()
     }
 
