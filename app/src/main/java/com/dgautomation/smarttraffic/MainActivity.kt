@@ -290,7 +290,7 @@ class MainActivity : AppCompatActivity() {
                         LatLng(21.0278, 105.8342), 12.0
                     )
                 )
-                val styleUrl = "https://maps.vietmap.vn/maps/styles/tm/style.json?apikey=${BuildConfig.VIETMAP_TILE_API_KEY}"
+                val styleUrl = "https://maps.vietmap.vn/maps/styles/dm/style.json?apikey=${BuildConfig.VIETMAP_TILE_API_KEY}"
                 try {
                     map.setStyle(Style.Builder().fromUri(styleUrl)) {
                         mapLoaded = true
