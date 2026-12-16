@@ -31,10 +31,10 @@ jobs:
       - name: Build debug APK
         env:
           VIETMAP_TILE_API_KEY: ${{ secrets.VIETMAP_TILE_API_KEY }}
-          VIETMAP_PROXY_BASE_URL: ${{ secrets.VIETMAP_PROXY_BASE_URL }}
+          VIETMAP_SERVICE_API_KEY: ${{ secrets.VIETMAP_SERVICE_API_KEY }}
         run: |
           if [ -n "$VIETMAP_TILE_API_KEY" ]; then
-            gradle --no-daemon assembleDebug -PVIETMAP_TILE_API_KEY="$VIETMAP_TILE_API_KEY" -PVIETMAP_PROXY_BASE_URL="$VIETMAP_PROXY_BASE_URL"
+            gradle --no-daemon assembleDebug -PVIETMAP_TILE_API_KEY="$VIETMAP_TILE_API_KEY" -PVIETMAP_SERVICE_API_KEY="$VIETMAP_SERVICE_API_KEY"
           else
             gradle --no-daemon assembleDebug -PVIETMAP_PROXY_BASE_URL="$VIETMAP_PROXY_BASE_URL"
           fi
