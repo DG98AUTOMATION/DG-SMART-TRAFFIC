@@ -24,7 +24,8 @@ export default {
     if (request.method !== "GET") {
       return new Response("Method not allowed", { status: 405 });
     }
-    const upstreamPath = ROUTES[incoming.pathname.replace(/\\/$/, "")];
+    const routePath = incoming.pathname.endsWith("/") ? incoming.pathname.slice(0, -1) : incoming.pathname;
+    const upstreamPath = ROUTES[routePath];
     if (!upstreamPath) return Response.json({ error: "Unknown VIETMAP endpoint" }, { status: 404 });
     if (!env.VIETMAP_API_KEY) {
       return Response.json({ error: "VIETMAP_API_KEY secret is not configured" }, { status: 500 });
@@ -32,14 +33,14 @@ export default {
 
     const upstream = new URL("https://maps.vietmap.vn" + upstreamPath);
     upstream.searchParams.set("apikey", env.VIETMAP_API_KEY);
-    const allowed = ALLOWED[incoming.pathname.replace(/\\/$/, "")] || [];
+    const allowed = ALLOWED[routePath] || [];
     for (const key of allowed) {
       for (const value of incoming.searchParams.getAll(key)) {
         upstream.searchParams.append(key, value);
       }
     }
 
-    if (incoming.pathname.endsWith("/autocomplete") && (incoming.searchParams.get("text") || "").trim().length < 2) {
+    if (routePath === "/autocomplete" && (incoming.searchParams.get("text") || "").trim().length < 2) {
       return Response.json({ error: "text must contain at least 2 characters" }, { status: 400 });
     }
 
