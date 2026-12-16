@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import androidx.appcompat.app.AlertDialog
 import android.content.Context
 import android.text.Editable
 import android.text.TextWatcher
@@ -55,6 +56,9 @@ import java.io.IOException
 
 class MainActivity : AppCompatActivity() {
     private lateinit var speedValue: TextView
+    private lateinit var speedLimitValue: TextView
+    private var speedLimitKmh = 0
+    private var lastOverspeedAlertAt = 0L
     private lateinit var gpsStatus: TextView
     private lateinit var mapMessage: TextView
     private lateinit var vietMapView: MapView
@@ -126,6 +130,7 @@ class MainActivity : AppCompatActivity() {
         enableImmersiveMode()
         fusedLocation = LocationServices.getFusedLocationProviderClient(this)
         buildScreen()
+        loadSpeedLimit()
         textToSpeech = TextToSpeech(this) { status ->
             ttsReady = status == TextToSpeech.SUCCESS
             if (ttsReady) {
@@ -225,9 +230,13 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(18), dp(8), dp(18), dp(8))
             setBackgroundColor(Color.rgb(39, 57, 77))
         }
-        limitCard.addView(label("GIỚI HẠN", 10f, Color.LTGRAY, true))
-        limitCard.addView(label("--", 27f, Color.WHITE, true))
-        limitCard.addView(label("km/h", 10f, Color.LTGRAY, false))
+        limitCard.addView(label("GIỚI HẠN CÀI ĐẶT", 10f, Color.LTGRAY, true))
+        speedLimitValue = label("--", 27f, Color.WHITE, true)
+        limitCard.addView(speedLimitValue)
+        limitCard.addView(label("km/h • Chạm để cài", 10f, Color.LTGRAY, false))
+        limitCard.isClickable = true
+        limitCard.setOnClickListener { showSpeedLimitDialog() }
+        limitCard.contentDescription = "Cài đặt giới hạn tốc độ và cảnh báo vượt tốc độ"
         speedRow.addView(limitCard)
         header.addView(speedRow)
         root.addView(header)
@@ -1126,13 +1135,63 @@ class MainActivity : AppCompatActivity() {
             }
     }
 
+    private fun loadSpeedLimit() {
+        speedLimitKmh = getSharedPreferences("dg_smart_traffic", Context.MODE_PRIVATE)
+            .getInt("speed_limit_kmh", 0)
+        if (::speedLimitValue.isInitialized) speedLimitValue.text = if (speedLimitKmh > 0) speedLimitKmh.toString() else "--"
+    }
+
+    private fun showSpeedLimitDialog() {
+        val input = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            hint = "Ví dụ: 50"
+            setText(if (speedLimitKmh > 0) speedLimitKmh.toString() else "")
+            setSelection(text.length)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Giới hạn tốc độ cảnh báo")
+            .setMessage("Đây là giới hạn do bạn tự cài đặt, không phải dữ liệu biển báo tự động từ VIETMAP.")
+            .setView(input)
+            .setPositiveButton("Lưu") { _, _ ->
+                val value = input.text.toString().toIntOrNull()
+                if (value != null && value in 10..180) {
+                    speedLimitKmh = value
+                    getSharedPreferences("dg_smart_traffic", Context.MODE_PRIVATE).edit()
+                        .putInt("speed_limit_kmh", value).apply()
+                    speedLimitValue.text = value.toString()
+                    latestLocation?.let { updateSpeed(it) }
+                } else {
+                    android.widget.Toast.makeText(this, "Nhập giới hạn từ 10 đến 180 km/h.", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNeutralButton("Tắt cảnh báo") { _, _ ->
+                speedLimitKmh = 0
+                getSharedPreferences("dg_smart_traffic", Context.MODE_PRIVATE).edit()
+                    .remove("speed_limit_kmh").apply()
+                speedLimitValue.text = "--"
+                speedValue.setTextColor(Color.WHITE)
+            }
+            .setNegativeButton("Hủy", null)
+            .show()
+    }
+
     private fun updateSpeed(location: Location) {
         if (!location.hasSpeed() || (location.hasAccuracy() && location.accuracy > 60f)) {
             speedValue.text = "-- km/h"
+            speedValue.setTextColor(Color.WHITE)
             return
         }
         val kmh = (location.speed * 3.6f).coerceAtLeast(0f)
         speedValue.text = String.format(Locale.getDefault(), "%.0f km/h", kmh)
+        val overspeed = speedLimitKmh > 0 && kmh >= speedLimitKmh + 5f
+        speedValue.setTextColor(if (overspeed) Color.rgb(255, 90, 75) else Color.WHITE)
+        if (overspeed) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastOverspeedAlertAt >= 30000L) {
+                lastOverspeedAlertAt = now
+                speakVietnamese("Cảnh báo. Tốc độ hiện tại ${kmh.toInt()} ki lô mét giờ, vượt giới hạn bạn đã cài đặt ${speedLimitKmh} ki lô mét giờ.")
+            }
+        }
     }
 
     override fun onRequestPermissionsResult(
