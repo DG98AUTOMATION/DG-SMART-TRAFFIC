@@ -318,42 +318,40 @@ class MainActivity : AppCompatActivity() {
 
     private fun searchPlaces(query: String) {
         searchRunnable?.let { searchHandler.removeCallbacks(it) }
-        val base = BuildConfig.VIETMAP_PROXY_BASE_URL.trimEnd('/')
-        if (base.isBlank() || base.contains("YOUR_VIETMAP_PROXY")) {
-            showSearchMessage("Chưa cấu hình máy chủ VIETMAP. Cần triển khai Vietmap Proxy và đặt VIETMAP_PROXY_BASE_URL.")
+        val apiKey = BuildConfig.VIETMAP_SERVICE_API_KEY
+        if (apiKey.isBlank() || apiKey.contains("YOUR_VIETMAP")) {
+            showSearchMessage("Chưa cấu hình VIETMAP_SERVICE_API_KEY trong GitHub Secrets.")
             return
         }
-        val url = "${base}/autocomplete".toHttpUrlOrNull()?.newBuilder()
+        val url = "https://maps.vietmap.vn/api/autocomplete/v4".toHttpUrlOrNull()?.newBuilder()
+            ?.addQueryParameter("apikey", apiKey)
             ?.addQueryParameter("text", query)
             ?.addQueryParameter("display_type", "5")
             ?.apply {
-                latestLocation?.let {
-                    addQueryParameter("focus", "${it.latitude},${it.longitude}")
-                }
+                latestLocation?.let { addQueryParameter("focus", "${it.latitude},${it.longitude}") }
             }?.build()
         if (url == null) {
-            showSearchMessage("Địa chỉ máy chủ VIETMAP Proxy không hợp lệ.")
+            showSearchMessage("Không tạo được yêu cầu tìm kiếm VIETMAP.")
             return
         }
-        val request = Request.Builder().url(url).get().build()
-        searchHttpClient.newCall(request).enqueue(object : Callback {
+        searchHttpClient.newCall(Request.Builder().url(url).get().build()).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 runOnUiThread {
                     if (searchInput.text.toString().trim() == query)
-                        showSearchMessage("Không kết nối được máy chủ VIETMAP. Kiểm tra Internet hoặc địa chỉ Proxy.")
+                        showSearchMessage("Không kết nối được VIETMAP. Kiểm tra Internet.")
                 }
             }
             override fun onResponse(call: Call, response: Response) {
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     val message = when (response.code) {
-                        401 -> "VIETMAP từ chối API key. Kiểm tra Service Key trên máy chủ."
-                        403 -> "Service Key bị giới hạn IP hoặc quyền truy cập."
-                        423 -> if (body.contains("exceeded credit", true))
-                            "Tài khoản VIETMAP đã hết credit."
-                        else "API Autocomplete chưa được bật cho key hoặc đã hết hạn mức."
-                        429 -> "VIETMAP đang giới hạn tần suất. Vui lòng thử lại sau."
-                        else -> "VIETMAP Search lỗi HTTP ${response.code}: ${body.take(100)}"
+                        401 -> "VIETMAP từ chối Service Key (401). Kiểm tra key."
+                        403 -> "Service Key không có quyền truy cập API này (403)."
+                        423 -> if (body.contains("credit", true) || body.contains("quota", true))
+                            "VIETMAP đã hết hạn mức giao dịch."
+                        else "VIETMAP chưa bật Autocomplete cho Service Key (423)."
+                        429 -> "VIETMAP giới hạn tần suất (429). Thử lại sau."
+                        else -> "VIETMAP Search lỗi HTTP ${response.code}: ${body.take(120)}"
                     }
                     runOnUiThread {
                         if (searchInput.text.toString().trim() == query) showSearchMessage(message)
@@ -378,22 +376,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun fetchVietmapPlace(place: SearchPlace) {
-        val base = BuildConfig.VIETMAP_PROXY_BASE_URL.trimEnd('/')
-        val url = "${base}/place".toHttpUrlOrNull()?.newBuilder()
-            ?.addQueryParameter("refid", place.refId)?.build()
+        val apiKey = BuildConfig.VIETMAP_SERVICE_API_KEY
+        val url = "https://maps.vietmap.vn/api/place/v4".toHttpUrlOrNull()?.newBuilder()
+            ?.addQueryParameter("apikey", apiKey)
+            ?.addQueryParameter("refid", place.refId)
+            ?.build()
         if (url == null) {
-            showSearchMessage("Máy chủ VIETMAP Proxy chưa được cấu hình.")
+            showSearchMessage("Không tạo được yêu cầu chi tiết địa điểm.")
             return
         }
-        showSearchMessage("Đang lấy tọa độ và địa chỉ chi tiết từ VIETMAP…")
+        showSearchMessage("Đang lấy tọa độ và địa chỉ từ VIETMAP…")
         searchHttpClient.newCall(Request.Builder().url(url).get().build()).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
-                runOnUiThread { showSearchMessage("Không lấy được chi tiết địa điểm từ VIETMAP.") }
+                runOnUiThread { showSearchMessage("Không kết nối được VIETMAP Place API.") }
             }
             override fun onResponse(call: Call, response: Response) {
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    runOnUiThread { showSearchMessage("VIETMAP Place lỗi HTTP ${response.code}.") }
+                    runOnUiThread { showSearchMessage("VIETMAP Place lỗi HTTP ${response.code}: ${body.take(100)}") }
                     return
                 }
                 try {
@@ -401,12 +401,12 @@ class MainActivity : AppCompatActivity() {
                     val lat = item.optDouble("lat", Double.NaN)
                     val lng = item.optDouble("lng", Double.NaN)
                     if (!lat.isFinite() || !lng.isFinite()) throw IOException("Missing coordinates")
-                    val name = item.optString("name").takeUnless { it.isBlank() } ?: place.name
-                    val display = item.optString("display").takeUnless { it.isBlank() } ?: place.detail
+                    val name = item.optString("name").takeUnless { it.isBlank() || it == "null" } ?: place.name
+                    val display = item.optString("display").takeUnless { it.isBlank() || it == "null" } ?: place.detail
                     val resolved = SearchPlace(name, display, lat, lng, place.refId)
                     runOnUiThread { showSelectedPlace(resolved) }
                 } catch (_: Exception) {
-                    runOnUiThread { showSearchMessage("Dữ liệu chi tiết địa điểm VIETMAP không hợp lệ.") }
+                    runOnUiThread { showSearchMessage("Dữ liệu Place API không hợp lệ.") }
                 }
             }
         })
