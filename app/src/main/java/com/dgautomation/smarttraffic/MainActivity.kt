@@ -105,6 +105,8 @@ class MainActivity : AppCompatActivity() {
     private var navReceiverRegistered = false
     private lateinit var locateButton: TextView
     private lateinit var mapFrame: FrameLayout
+    private var searchPanelContainer: View? = null
+    private var vehicleModeToggle: View? = null
     private var vehicleOverlay: TextView? = null
     private var navigationHeader: View? = null
     private var navigationFooter: View? = null
@@ -401,6 +403,7 @@ class MainActivity : AppCompatActivity() {
         val searchParams = FrameLayout.LayoutParams(-1, -2, Gravity.TOP)
         searchParams.setMargins(dp(12), dp(12), dp(12), 0)
         mapFrame.addView(searchPanel, searchParams)
+        searchPanelContainer = searchPanel
 
         val vehicleToggle = TextView(this).apply {
             text = "🛵 Xe máy"
@@ -419,6 +422,7 @@ class MainActivity : AppCompatActivity() {
         val vehicleParams = FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.TOP)
         vehicleParams.setMargins(0, dp(72), dp(14), 0)
         mapFrame.addView(vehicleToggle, vehicleParams)
+        vehicleModeToggle = vehicleToggle
 
         trafficEnabled = getSharedPreferences("dg_smart_traffic", Context.MODE_PRIVATE)
             .getBoolean("traffic_layer_enabled", false)
@@ -507,7 +511,13 @@ class MainActivity : AppCompatActivity() {
             background = GradientDrawable().apply { setColor(Color.rgb(20, 115, 220)); cornerRadius = dp(28).toFloat() }
             elevation = dp(7).toFloat()
             contentDescription = "Tính toán và dẫn đường"
-            setOnClickListener { selectedDestination?.let { requestRoute(it) } ?: run { mapMessage.text = "Hãy tìm và chọn điểm đến trước."; mapMessage.visibility = View.VISIBLE } }
+            setOnClickListener {
+                if (isNavigating) stopNavigation()
+                else selectedDestination?.let { requestRoute(it) } ?: run {
+                    mapMessage.text = "Hãy tìm và chọn điểm đến trước."
+                    mapMessage.visibility = View.VISIBLE
+                }
+            }
         }
         val routeButtonParams = FrameLayout.LayoutParams(dp(52), dp(52), Gravity.END or Gravity.BOTTOM)
         routeButtonParams.setMargins(0, 0, dp(16), dp(124))
@@ -1231,6 +1241,13 @@ class MainActivity : AppCompatActivity() {
         offRouteReadings = 0
         lastAnnouncedManeuver = -1
         renderRouteChoices()
+        routeOptionsContainer.visibility = View.GONE
+        routeButton.text = "■"
+        routeButton.contentDescription = "Kết thúc dẫn đường"
+        searchPanelContainer?.visibility = View.GONE
+        vehicleModeToggle?.visibility = View.GONE
+        trafficToggle.visibility = View.GONE
+        reportButton.visibility = View.GONE
         val destinationName = selectedDestination?.name ?: "điểm đến"
         speakVietnamese("Bắt đầu dẫn đường đến $destinationName. Hãy chú ý an toàn khi lái xe.")
         routeInfo.text = "ĐANG DẪN ĐƯỜNG • ${destinationName}"
@@ -1246,6 +1263,13 @@ class MainActivity : AppCompatActivity() {
         navigationFooter?.visibility = View.VISIBLE
         locateButton.visibility = View.VISIBLE
         locateButton.text = "◎"
+        routeButton.text = "➤"
+        routeButton.contentDescription = "Tính toán và dẫn đường"
+        routeOptionsContainer.visibility = if (availableRoutes.isEmpty()) View.GONE else View.VISIBLE
+        searchPanelContainer?.visibility = View.VISIBLE
+        vehicleModeToggle?.visibility = View.VISIBLE
+        trafficToggle.visibility = View.VISIBLE
+        reportButton.visibility = View.VISIBLE
         locateButton.textSize = 30f
         (locateButton.layoutParams as? FrameLayout.LayoutParams)?.let {
             it.width = dp(52); it.height = dp(52); locateButton.layoutParams = it
