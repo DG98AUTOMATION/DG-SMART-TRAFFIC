@@ -3,9 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-val vietmapProxyBaseUrl = providers.gradleProperty("VIETMAP_PROXY_BASE_URL")
-    .orElse(providers.environmentVariable("VIETMAP_PROXY_BASE_URL"))
-    .getOrElse("YOUR_VIETMAP_PROXY_BASE_URL")
+val vietmapServiceKey = providers.gradleProperty("VIETMAP_SERVICE_API_KEY")
+    .orElse(providers.environmentVariable("VIETMAP_SERVICE_API_KEY"))
+    .getOrElse("YOUR_VIETMAP_SERVICE_API_KEY")
 
 val vietmapTileKey = providers.gradleProperty("VIETMAP_TILE_API_KEY")
     .orElse(providers.environmentVariable("VIETMAP_TILE_API_KEY"))
@@ -19,10 +19,10 @@ android {
         applicationId = "com.dgautomation.smarttraffic"
         minSdk = 24
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.5.0"
         buildConfigField("String", "VIETMAP_TILE_API_KEY", "\"$vietmapTileKey\"")
-        buildConfigField("String", "VIETMAP_PROXY_BASE_URL", "\"$vietmapProxyBaseUrl\"")
+        buildConfigField("String", "VIETMAP_SERVICE_API_KEY", "\"$vietmapServiceKey\"")
     }
 
     buildFeatures {
