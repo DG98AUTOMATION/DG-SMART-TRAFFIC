@@ -155,7 +155,22 @@ class MainActivity : AppCompatActivity() {
                     vehicleOverlay?.visibility = View.GONE
                     navigationHeader?.visibility = View.VISIBLE
                     navigationFooter?.visibility = View.VISIBLE
-                    if (::locateButton.isInitialized) locateButton.visibility = View.VISIBLE
+                    searchPanelContainer?.visibility = View.VISIBLE
+                    vehicleModeToggle?.visibility = View.VISIBLE
+                    if (::trafficToggle.isInitialized) trafficToggle.visibility = View.VISIBLE
+                    if (::reportButton.isInitialized) reportButton.visibility = View.VISIBLE
+                    if (::routeButton.isInitialized) {
+                        routeButton.text = "➤"
+                        routeButton.contentDescription = "Tính toán và dẫn đường"
+                    }
+                    if (::locateButton.isInitialized) {
+                        locateButton.visibility = View.VISIBLE
+                        locateButton.text = "◎"
+                        locateButton.textSize = 30f
+                        (locateButton.layoutParams as? FrameLayout.LayoutParams)?.let {
+                            it.width = dp(52); it.height = dp(52); locateButton.layoutParams = it
+                        }
+                    }
                     offRouteReadings = 0
                     if (::routeOptionsContainer.isInitialized) renderRouteChoices()
                 }
