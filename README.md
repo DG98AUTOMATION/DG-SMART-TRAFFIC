@@ -6,7 +6,7 @@ Android navigation and driver-assistance application for cars and motorcycles.
 
 - VIETMAP map display, place autocomplete and place details.
 - Current GPS location marker and live GPS speed.
-- Car and motorcycle routing using VIETMAP Route v4.
+- Car and motorcycle routing using VIETMAP Route v4, including toll estimates for car routes when VIETMAP returns them.
 - Multiple route corridor attempts using VIETMAP via points, route de-duplication and route selection.
 - Vietnamese text-to-speech turn instructions when VIETMAP route instructions are returned.
 - Automatic route recalculation after repeated GPS off-route detection.
