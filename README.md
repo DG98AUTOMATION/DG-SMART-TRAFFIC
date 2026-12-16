@@ -10,6 +10,7 @@ Android navigation and driver-assistance application for cars and motorcycles.
 - Multiple route corridor attempts using VIETMAP via points, route de-duplication and route selection.
 - Vietnamese text-to-speech turn instructions when VIETMAP route instructions are returned.
 - Automatic route recalculation after repeated GPS off-route detection.
+- Foreground GPS tracking service keeps navigation updates active while the app is in the background, with a persistent stop action.
 - User-configured speed threshold with voice overspeed alerts. This is a manually configured threshold, not an automatically detected road speed limit.
 - Immersive full-screen Android map view and local search history.
 
@@ -46,4 +47,4 @@ The workflow runs on every push to `main` and can also be started manually from 
 
 ## Current limitations
 
-Automatic speed-limit and camera recognition is not yet enabled. The speed warning currently uses a user-entered threshold. VIETMAP live traffic requires the Traffic service to be enabled for the Tilemap key in VIETMAP Console. Background navigation and cross-device community reporting remain future work. GPS speed can be unavailable or inaccurate when GPS reception is poor.
+Automatic speed-limit and camera recognition is not yet enabled. The speed warning currently uses a user-entered threshold. VIETMAP live traffic requires the Traffic service to be enabled for the Tilemap key in VIETMAP Console. Cross-device community reporting remains future work. GPS speed can be unavailable or inaccurate when GPS reception is poor.
