@@ -533,7 +533,8 @@ class MainActivity : AppCompatActivity() {
         val name: String,
         val detail: String,
         val latitude: Double,
-        val longitude: Double
+        val longitude: Double,
+        val refId: String = ""
     )
 
     private fun infoPill(title: String, value: String): LinearLayout =
