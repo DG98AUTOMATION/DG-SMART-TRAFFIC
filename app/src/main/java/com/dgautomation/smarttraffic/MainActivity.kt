@@ -985,6 +985,7 @@ class MainActivity : AppCompatActivity() {
     private fun startNavigation() {
         if (availableRoutes.getOrNull(selectedRouteIndex) == null) return
         isNavigating = true
+        if (::fusedLocation.isInitialized) fusedLocation.removeLocationUpdates(locationCallback)
         startNavigationTrackingService()
         offRouteReadings = 0
         lastAnnouncedManeuver = -1
@@ -1000,6 +1001,7 @@ class MainActivity : AppCompatActivity() {
         offRouteReadings = 0
         stopService(Intent(this, NavigationTrackingService::class.java))
         renderRouteChoices()
+        enableMyLocationIfPermitted()
         speakVietnamese("Đã kết thúc dẫn đường.")
     }
 
@@ -1007,7 +1009,10 @@ class MainActivity : AppCompatActivity() {
         if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
             ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED
         ) {
+            isNavigating = false
             requestLocationPermissionIfNeeded()
+            renderRouteChoices()
+            enableMyLocationIfPermitted()
             return
         }
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
@@ -1023,6 +1028,7 @@ class MainActivity : AppCompatActivity() {
             isNavigating = false
             android.widget.Toast.makeText(this, "Không thể khởi động GPS nền: ${error.localizedMessage}", android.widget.Toast.LENGTH_LONG).show()
             renderRouteChoices()
+            enableMyLocationIfPermitted()
         }
     }
 
