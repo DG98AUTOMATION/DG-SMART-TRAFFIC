@@ -46,6 +46,9 @@ import vn.vietmap.vietmapsdk.style.layers.LineLayer
 import vn.vietmap.vietmapsdk.style.layers.PropertyFactory
 import vn.vietmap.vietmapsdk.style.expressions.Expression
 import java.util.Locale
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.TimeZone
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -579,6 +582,9 @@ class MainActivity : AppCompatActivity() {
         routeRequestInProgress = true
         val requestId = ++routeSearchGeneration
         val candidates = buildRouteCandidates(origin, destination)
+        val departureTime = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }.format(Date())
         val completed = AtomicInteger(0)
         val collected = Collections.synchronizedList(mutableListOf<RouteOption>())
         val failures = Collections.synchronizedList(mutableListOf<String>())
@@ -599,6 +605,7 @@ class MainActivity : AppCompatActivity() {
             val url = builder
                 ?.addQueryParameter("point", "${destination.latitude},${destination.longitude}")
                 ?.addQueryParameter("vehicle", selectedVehicle)
+                ?.addQueryParameter("time", departureTime)
                 ?.addQueryParameter("points_encoded", "false")
                 ?.addQueryParameter("alternative", "true")
                 ?.build()
@@ -727,7 +734,11 @@ class MainActivity : AppCompatActivity() {
     ) {
         if (completed.incrementAndGet() != total) return
         val snapshot = synchronized(collected) { collected.toList() }
-        val uniqueRoutes = removeDuplicateRoutes(snapshot).sortedBy { it.durationMs }.take(8)
+        val deduplicated = removeDuplicateRoutes(snapshot).sortedBy { it.durationMs }
+        val fastestDuration = deduplicated.firstOrNull()?.durationMs ?: 0.0
+        val comparableLimit = fastestDuration + maxOf(120000.0, fastestDuration * 0.10)
+        val comparableRoutes = deduplicated.filter { it.durationMs <= comparableLimit }
+        val uniqueRoutes = (if (comparableRoutes.isNotEmpty()) comparableRoutes else deduplicated.take(1)).take(8)
         runOnUiThread {
             if (requestId != routeSearchGeneration) return@runOnUiThread
             routeRequestInProgress = false
