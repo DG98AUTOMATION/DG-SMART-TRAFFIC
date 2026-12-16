@@ -322,7 +322,7 @@ class MainActivity : AppCompatActivity() {
             showSearchMessage("Chưa cấu hình máy chủ VIETMAP. Cần triển khai Vietmap Proxy và đặt VIETMAP_PROXY_BASE_URL.")
             return
         }
-        val url = okhttp3.HttpUrl.parse("$" + "{base}/autocomplete")?.newBuilder()
+        val url = okhttp3.HttpUrl.parse("${base}/autocomplete")?.newBuilder()
             ?.addQueryParameter("text", query)
             ?.addQueryParameter("display_type", "5")
             ?.apply {
@@ -378,7 +378,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun fetchVietmapPlace(place: SearchPlace) {
         val base = BuildConfig.VIETMAP_PROXY_BASE_URL.trimEnd('/')
-        val url = okhttp3.HttpUrl.parse("$" + "{base}/place")?.newBuilder()
+        val url = okhttp3.HttpUrl.parse("${base}/place")?.newBuilder()
             ?.addQueryParameter("refid", place.refId)?.build()
         if (url == null) {
             showSearchMessage("Máy chủ VIETMAP Proxy chưa được cấu hình.")
@@ -486,7 +486,7 @@ class MainActivity : AppCompatActivity() {
             (0 until array.length()).mapNotNull { i ->
                 val obj = array.optJSONObject(i) ?: return@mapNotNull null
                 SearchPlace(obj.optString("name"), obj.optString("detail"),
-                    obj.optDouble("latitude"), obj.optDouble("longitude"))
+                    obj.optDouble("latitude"), obj.optDouble("longitude"), obj.optString("refId"))
             }
         } catch (_: Exception) { emptyList() }
         val updated = (listOf(place) + old.filterNot { it.name == place.name }).take(8)
