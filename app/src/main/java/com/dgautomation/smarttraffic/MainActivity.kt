@@ -41,6 +41,10 @@ import vn.vietmap.vietmapsdk.annotations.Marker
 import vn.vietmap.vietmapsdk.annotations.MarkerOptions
 import vn.vietmap.vietmapsdk.annotations.Polyline
 import vn.vietmap.vietmapsdk.annotations.PolylineOptions
+import vn.vietmap.vietmapsdk.style.sources.VectorSource
+import vn.vietmap.vietmapsdk.style.layers.LineLayer
+import vn.vietmap.vietmapsdk.style.layers.PropertyFactory
+import vn.vietmap.vietmapsdk.style.expressions.Expression
 import java.util.Locale
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
@@ -66,6 +70,8 @@ class MainActivity : AppCompatActivity() {
     private var vietMap: VietMapGL? = null
     private var hasCenteredMap = false
     private var mapLoaded = false
+    private var trafficEnabled = false
+    private lateinit var trafficToggle: TextView
     private var currentLocationMarker: Marker? = null
     private var destinationMarker: Marker? = null
     private val routePolylines = mutableListOf<Polyline>()
@@ -166,6 +172,7 @@ class MainActivity : AppCompatActivity() {
                         mapLoaded = true
                         mapLoadHandler.removeCallbacks(mapLoadTimeout)
                         mapMessage.visibility = View.GONE
+                        if (trafficEnabled) applyTrafficLayer()
                         enableMyLocationIfPermitted()
                     }
                 } catch (error: Exception) {
@@ -308,6 +315,28 @@ class MainActivity : AppCompatActivity() {
         val vehicleParams = FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.TOP)
         vehicleParams.setMargins(0, dp(72), dp(14), 0)
         mapFrame.addView(vehicleToggle, vehicleParams)
+
+        trafficEnabled = getSharedPreferences("dg_smart_traffic", Context.MODE_PRIVATE)
+            .getBoolean("traffic_layer_enabled", false)
+        trafficToggle = TextView(this).apply {
+            text = if (trafficEnabled) "● Giao thông" else "Giao thông"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(25, 55, 80))
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(18).toFloat() }
+            elevation = dp(6).toFloat()
+            setOnClickListener {
+                trafficEnabled = !trafficEnabled
+                getSharedPreferences("dg_smart_traffic", Context.MODE_PRIVATE).edit()
+                    .putBoolean("traffic_layer_enabled", trafficEnabled).apply()
+                text = if (trafficEnabled) "● Giao thông" else "Giao thông"
+                if (trafficEnabled) applyTrafficLayer() else removeTrafficLayer()
+            }
+        }
+        val trafficParams = FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.TOP)
+        trafficParams.setMargins(0, dp(122), dp(14), 0)
+        mapFrame.addView(trafficToggle, trafficParams)
 
         searchInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -771,6 +800,79 @@ class MainActivity : AppCompatActivity() {
             kotlin.math.cos(lat1) * kotlin.math.cos(lat2) *
             kotlin.math.sin(dLon / 2) * kotlin.math.sin(dLon / 2)
         return 2 * earthRadius * kotlin.math.asin(kotlin.math.sqrt(h.coerceIn(0.0, 1.0)))
+    }
+
+    private fun applyTrafficLayer() {
+        val map = vietMap ?: return
+        val style = map.style ?: return
+        try {
+            if (style.getSource("dg-traffic-source") == null) {
+                val tileUrl = "https://maps.vietmap.vn/maps/tiles/tf/{z}/{x}/{y}.pbf?apikey=${BuildConfig.VIETMAP_TILE_API_KEY}"
+                style.addSource(VectorSource("dg-traffic-source", tileUrl))
+            }
+            if (style.getLayer("dg-traffic-border") == null) {
+                val border = LineLayer("dg-traffic-border", "dg-traffic-source").apply {
+                    setSourceLayer("jam")
+                    setFilter(Expression.eq(Expression.get("oneway"), Expression.literal(0)))
+                    setProperties(
+                        PropertyFactory.lineColor(Color.WHITE),
+                        PropertyFactory.lineWidth(5f),
+                        PropertyFactory.lineOpacity(0.85f)
+                    )
+                }
+                style.addLayer(border)
+            }
+            if (style.getLayer("dg-traffic-left") == null) {
+                val left = LineLayer("dg-traffic-left", "dg-traffic-source").apply {
+                    setSourceLayer("jam")
+                    setFilter(Expression.lte(Expression.get("oneway"), Expression.literal(0)))
+                    setProperties(
+                        PropertyFactory.lineColor(Expression.get("lcolor")),
+                        PropertyFactory.lineWidth(3f),
+                        PropertyFactory.lineOffset(-1.5f),
+                        PropertyFactory.lineOpacity(0.95f)
+                    )
+                }
+                style.addLayer(left)
+            }
+            if (style.getLayer("dg-traffic-right") == null) {
+                val right = LineLayer("dg-traffic-right", "dg-traffic-source").apply {
+                    setSourceLayer("jam")
+                    setFilter(Expression.gte(Expression.get("oneway"), Expression.literal(0)))
+                    setProperties(
+                        PropertyFactory.lineColor(Expression.get("rcolor")),
+                        PropertyFactory.lineWidth(3f),
+                        PropertyFactory.lineOffset(1.5f),
+                        PropertyFactory.lineOpacity(0.95f)
+                    )
+                }
+                style.addLayer(right)
+            }
+            android.widget.Toast.makeText(this, "Đã bật lớp giao thông VIETMAP", android.widget.Toast.LENGTH_SHORT).show()
+        } catch (error: Exception) {
+            trafficEnabled = false
+            trafficToggle.text = "Giao thông"
+            getSharedPreferences("dg_smart_traffic", Context.MODE_PRIVATE).edit()
+                .putBoolean("traffic_layer_enabled", false).apply()
+            android.widget.Toast.makeText(
+                this,
+                "Không bật được lớp giao thông. Kiểm tra quyền Traffic trong VIETMAP Console.",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+            android.util.Log.e("DGSmartTraffic", "Unable to add VIETMAP traffic layer", error)
+        }
+    }
+
+    private fun removeTrafficLayer() {
+        val style = vietMap?.style ?: return
+        try {
+            listOf("dg-traffic-right", "dg-traffic-left", "dg-traffic-border").forEach { id ->
+                if (style.getLayer(id) != null) style.removeLayer(id)
+            }
+            if (style.getSource("dg-traffic-source") != null) style.removeSource("dg-traffic-source")
+        } catch (error: Exception) {
+            android.util.Log.w("DGSmartTraffic", "Unable to remove VIETMAP traffic layer", error)
+        }
     }
 
     private fun clearRouteLines() {
