@@ -30,10 +30,10 @@ jobs:
 
       - name: Build debug APK
         env:
-          GOOGLE_MAPS_API_KEY: ${{ secrets.GOOGLE_MAPS_API_KEY }}
+          VIETMAP_TILE_API_KEY: ${{ secrets.VIETMAP_TILE_API_KEY }}
         run: |
-          if [ -n "$GOOGLE_MAPS_API_KEY" ]; then
-            gradle --no-daemon assembleDebug -PMAPS_API_KEY="$GOOGLE_MAPS_API_KEY"
+          if [ -n "$VIETMAP_TILE_API_KEY" ]; then
+            gradle --no-daemon assembleDebug -PVIETMAP_TILE_API_KEY="$VIETMAP_TILE_API_KEY"
           else
             gradle --no-daemon assembleDebug
           fi
@@ -41,7 +41,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: DG-Smart-Traffic-debug
+          name: DG-Smart-Traffic-vietmap-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
