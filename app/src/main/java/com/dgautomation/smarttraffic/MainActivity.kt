@@ -258,6 +258,25 @@ class MainActivity : AppCompatActivity() {
         val searchParams = FrameLayout.LayoutParams(-1, -2, Gravity.TOP)
         searchParams.setMargins(dp(12), dp(12), dp(12), 0)
         mapFrame.addView(searchPanel, searchParams)
+
+        val vehicleToggle = TextView(this).apply {
+            text = "🛵 Xe máy"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(25, 55, 80))
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+            background = GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(18).toFloat() }
+            elevation = dp(6).toFloat()
+            setOnClickListener {
+                selectedVehicle = if (selectedVehicle == "motorcycle") "car" else "motorcycle"
+                text = if (selectedVehicle == "car") "🚗 Ô tô" else "🛵 Xe máy"
+                routeInfo.visibility = View.GONE
+            }
+        }
+        val vehicleParams = FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.TOP)
+        vehicleParams.setMargins(0, dp(72), dp(14), 0)
+        mapFrame.addView(vehicleToggle, vehicleParams)
+
         searchInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
@@ -554,6 +573,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun selectSearchPlace(place: SearchPlace) {
         val map = vietMap ?: return
+        selectedDestination = place
         destinationMarker?.let { map.removeMarker(it) }
         val point = LatLng(place.latitude, place.longitude)
         destinationMarker = map.addMarker(
