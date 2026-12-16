@@ -46,4 +46,4 @@ The workflow runs on every push to `main` and can also be started manually from 
 
 ## Current limitations
 
-Phase 1 is a foundation, not a complete navigation product. Route guidance, road-specific speed limits, traffic-light and camera datasets, voice alerts, background navigation, and community reports are planned for later phases. GPS speed can be unavailable or inaccurate when GPS reception is poor.
+Automatic speed-limit and camera recognition is not yet enabled. The speed warning currently uses a user-entered threshold. VIETMAP live traffic requires the Traffic service to be enabled for the Tilemap key in VIETMAP Console. Background navigation and cross-device community reporting remain future work. GPS speed can be unavailable or inaccurate when GPS reception is poor.
