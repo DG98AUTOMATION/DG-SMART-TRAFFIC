@@ -1245,6 +1245,11 @@ class MainActivity : AppCompatActivity() {
         navigationHeader?.visibility = View.VISIBLE
         navigationFooter?.visibility = View.VISIBLE
         locateButton.visibility = View.VISIBLE
+        locateButton.text = "◎"
+        locateButton.textSize = 30f
+        (locateButton.layoutParams as? FrameLayout.LayoutParams)?.let {
+            it.width = dp(52); it.height = dp(52); locateButton.layoutParams = it
+        }
         offRouteReadings = 0
         stopService(Intent(this, NavigationTrackingService::class.java))
         renderRouteChoices()
@@ -1284,7 +1289,12 @@ class MainActivity : AppCompatActivity() {
         followVehicle = false
         vehicleOverlay?.visibility = View.GONE
         locateButton.visibility = View.VISIBLE
+        locateButton.text = "Về giữa"
+        locateButton.textSize = 12f
         locateButton.contentDescription = "Quay lại chế độ theo dõi phương tiện"
+        (locateButton.layoutParams as? FrameLayout.LayoutParams)?.let {
+            it.width = dp(92); it.height = dp(44); locateButton.layoutParams = it
+        }
     }
 
     private fun updateNavigationCamera(location: Location, force: Boolean = false) {
@@ -1298,6 +1308,13 @@ class MainActivity : AppCompatActivity() {
             visibility = if (followVehicle) View.VISIBLE else View.GONE
         }
         locateButton.visibility = if (followVehicle) View.GONE else View.VISIBLE
+        if (!followVehicle) {
+            locateButton.text = "Về giữa"
+            locateButton.textSize = 12f
+            (locateButton.layoutParams as? FrameLayout.LayoutParams)?.let {
+                it.width = dp(92); it.height = dp(44); locateButton.layoutParams = it
+            }
+        }
         if (followVehicle || force) {
             vietMap?.animateCamera(
                 CameraUpdateFactory.newLatLngZoom(
